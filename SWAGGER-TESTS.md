@@ -21,21 +21,23 @@ Start the service using [README.md](README.md) and open [Swagger UI](http://loca
 4. Login with `{"email":"riya@example.com","password":"DairyExample123!"}`. Copy the token value. In **Authorize**, paste the token without a Bearer prefix. Log out in the same dialog to switch tokens. Separate private browser sessions also work.
 5. With the customer token, `GET /api/users/profile` should return the customer. `GET /api/admin/dashboard` and `POST /api/admin/products` should return 403. With no token the profile returns 401. With the admin token a customer cart should return 403.
 
-### Password recovery
+### Password reset by email
 
-1. Sign in to a test account and authorize Swagger with its bearer token. Use `POST /api/users/recovery-key` with `{"currentPassword":"DairyExample123!"}`. Expect HTTP 200 and a single-use `recoveryKey`. Save it privately. The operation also supports administrators.
-2. Sign out of Swagger and try `POST /api/auth/reset-password`. Replace the key placeholder with the value from step 1.
+1. Configure Spring Boot Mail as documented in the README and use a test account with a mailbox you control. These three endpoints do not require a bearer token.
+2. Send `POST /api/auth/forgot-password` with `{"email":"YOUR_TEST_EMAIL"}`. Expect 202 for either a registered or unknown address, or 503 when email delivery is disabled. Duplicate requests within one minute are suppressed.
+3. In the message, the value following `#token=` is valid for ten minutes. Send `POST /api/auth/verify-reset-link` with `{"token":"YOUR_EMAIL_TOKEN"}`. Expect the verified address. Checking a link does not consume it.
+4. Send `POST /api/auth/reset-password` with the following body, replacing the placeholders.
 
 ```json
 {
-  "email": "riya@example.com",
-  "recoveryKey": "PASTE_YOUR_SAVED_KEY",
+  "email": "YOUR_TEST_EMAIL",
+  "token": "YOUR_EMAIL_TOKEN",
   "newPassword": "FreshExample456!",
   "confirmPassword": "FreshExample456!"
 }
 ```
 
-3. Expect HTTP 204. Repeating the same request returns 400. The old bearer token returns 401 on protected endpoints. Sign in with the new password and create a replacement key. A missing or invalid key, weak password, malformed email or mismatched passwords returns 400. Excessive attempts return 429.
+5. Expect HTTP 204. Reusing the token or submitting another account's address returns 400. A previous login token returns 401 on protected endpoints. Sign in with the new password.
 
 ## 2. Products, stock and batches
 

@@ -30,6 +30,10 @@ class JwtUtilTest {
         user.setUserId(11L);
         user.setRole(Role.ROLE_USER);
         String token = jwt.issue(user);
+        String reset = jwt.issuePasswordReset(user);
+        assertEquals("11", jwt.verifyPasswordReset(reset).getSubject());
+        assertThrows(JwtException.class, () -> jwt.verify(reset));
+        assertThrows(JwtException.class, () -> jwt.verifyPasswordReset(token));
         assertEquals("11", jwt.verify(token).getSubject());
         int signature = token.lastIndexOf('.') + 1;
         String modified =
@@ -39,5 +43,7 @@ class JwtUtilTest {
         assertThrows(JwtException.class, () -> jwt.verify(modified));
         when(clock.instant()).thenReturn(start.plusSeconds(61));
         assertThrows(ExpiredJwtException.class, () -> jwt.verify(token));
+        when(clock.instant()).thenReturn(start.plusSeconds(601));
+        assertThrows(ExpiredJwtException.class, () -> jwt.verifyPasswordReset(reset));
     }
 }

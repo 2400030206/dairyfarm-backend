@@ -70,6 +70,8 @@ public class SecurityConfig {
                                                 HttpMethod.POST,
                                                 "/api/auth/register",
                                                 "/api/auth/login",
+                                                "/api/auth/forgot-password",
+                                                "/api/auth/verify-reset-link",
                                                 "/api/auth/reset-password",
                                                 "/api/payments/webhook")
                                         .permitAll()
@@ -79,8 +81,6 @@ public class SecurityConfig {
                                                 "/api/categories/**",
                                                 "/api/reviews/product/**")
                                         .permitAll()
-                                        .requestMatchers(HttpMethod.POST, "/api/users/recovery-key")
-                                        .hasAnyRole("USER", "ADMIN")
                                         .requestMatchers("/api/admin/**")
                                         .hasRole("ADMIN")
                                         .requestMatchers(HttpMethod.GET, "/api/orders/*/invoice")

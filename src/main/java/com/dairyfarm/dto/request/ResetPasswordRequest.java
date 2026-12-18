@@ -11,9 +11,9 @@ public class ResetPasswordRequest {
     @NotBlank @Email @Size(max = 200)
     private String email;
 
-    @Schema(description = "Single-use key previously saved from Profile or Admin Settings")
-    @NotBlank @Size(max = 80)
-    private String recoveryKey;
+    @Schema(description = "The token from the emailed reset link", accessMode = Schema.AccessMode.WRITE_ONLY)
+    @NotBlank @Size(max = 1024)
+    private String token;
 
     @Schema(description = "At least 12 characters including uppercase, lowercase and a number. Maximum 72 UTF-8 bytes.")
     @NotBlank @Size(min = 12, max = 72)

@@ -24,13 +24,24 @@ The launcher binds to 127.0.0.1. It uses the packaged JAR and builds it when mis
 - [Step-by-step API walkthrough](SWAGGER-TESTS.md)
 - [Application settings](src/main/resources/application.properties) and [production overrides](src/main/resources/application-prod.properties)
 
-## Password recovery
+## Password reset by email
 
-1. While signed in, open **Profile** as a customer or **Settings** as an administrator. Select **Create recovery key**, confirm the current password and save the key in a password manager. Creating a new key replaces the previous one. The server stores only its SHA-256 hash.
-2. At sign-in, choose **Forgot password?** and enter your email, recovery key and new password. Confirm the new password. Use at least 12 characters with an uppercase letter, a lowercase letter and a digit. BCrypt accepts at most 72 UTF-8 bytes.
-3. A successful reset consumes the key and invalidates existing sessions. Sign in again and create a replacement key. Accounts without a previously saved key cannot use self-service recovery.
+Select **Forgot password?** at sign-in. If the address belongs to an account, the backend emails a link that expires in ten minutes. The link opens the reset form with the verified email, new password and confirmation. A successful reset invalidates every existing login and outstanding reset link for that account. Use at least 12 characters, an uppercase letter, a lowercase letter and a digit. The BCrypt limit is 72 UTF-8 bytes.
 
-The API limits reset attempts to five per email in a one-minute window on each server. See [Swagger tests](SWAGGER-TESTS.md#password-recovery) for both endpoints. Before deploying with schema validation, apply [the recovery migration](migrations/password-reset.sql) to the existing database once. The local launcher allows Hibernate to add the nullable column automatically. The startup credentials shown by `-ShowAdmin` do not change after a reset.
+To enable delivery, configure these backend environment variables.
+
+| Setting | Value |
+| --- | --- |
+| `RESET_FRONTEND_URL` | Trusted HTTPS origin of the storefront without a path. The local Windows launcher defaults to `http://localhost:5173`. |
+| `RESET_MAIL_FROM` | Verified sender address |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT` | SMTP host and STARTTLS port, usually 587 |
+| `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | SMTP login and provider credential, kept off the frontend |
+
+Set the variables together and restart the backend. Without a configured mail sender, the request endpoint returns HTTP 503. Confirm outbound SMTP is supported on the hosting plan and registered addresses are controlled by their owners. On Railway, check [outbound networking](https://docs.railway.com/networking/outbound-networking) before enabling mail.
+
+No schema migration is required for password resets. The API reuses the existing session version and ignores any legacy nullable columns. Leave those columns in place on existing databases. Never recreate the users table. The launcher's saved bootstrap credentials do not track later web password changes.
+
+See [Swagger tests](SWAGGER-TESTS.md#password-reset-by-email) for the public endpoints.
 
 ## Run with Maven on any operating system
 

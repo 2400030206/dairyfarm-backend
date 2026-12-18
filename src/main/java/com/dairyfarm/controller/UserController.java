@@ -10,7 +10,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,15 +18,6 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "User APIs")
 public class UserController {
     @Autowired private UserService userService;
-
-    @Operation(summary = "Create or replace my single-use recovery key",
-            description = "Customers and admins must sign in and confirm their current password. "
-                    + "Save the returned key privately. It is displayed only once.")
-    @PostMapping("/recovery-key")
-    public ResponseEntity<RecoveryKeyResponse> recoveryKey(@Valid @RequestBody RecoveryKeyRequest request) {
-        String key = userService.createRecoveryKey(request);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new RecoveryKeyResponse(key));
-    }
 
     @Operation(summary = "View my profile")
     @GetMapping("/profile")

@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,13 +22,30 @@ public class AuthController {
     @Autowired private AuthService authService;
     @Autowired private UserService userService;
 
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Email a password reset link",
+            description = "Accepts known and unknown email addresses alike. Links expire in ten minutes.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503",
+            description = "Email delivery is unavailable")
+    public void forgot(@Valid @RequestBody ForgotPasswordRequest request) {
+        userService.requestPasswordReset(request.getEmail());
+    }
+
+    @PostMapping("/verify-reset-link")
+    @Operation(summary = "Check the emailed link before showing the reset form",
+            description = "Returns the verified address. Does not change the account or consume the link.")
+    public ResponseEntity<VerifiedEmail> verify(@Valid @RequestBody VerifyResetLinkRequest request) {
+        String email = userService.verifyResetLink(request.getToken());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new VerifiedEmail(email));
+    }
+
+    public record VerifiedEmail(String email) {}
+
     @PostMapping("/reset-password")
-    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
-    @Operation(summary = "Reset password with a saved recovery key",
-            description = "Provide the account email and current single-use recovery key. "
-                    + "Success consumes the key and signs out all sessions. No bearer token required.")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
-            description = "Too many recovery attempts. Try again in one minute.")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Reset password with an emailed link",
+            description = "Rechecks the token and email. Success invalidates outstanding links and sessions.")
     public ResponseEntity<Void> reset(@Valid @RequestBody ResetPasswordRequest request) {
         userService.resetPassword(request);
         return ResponseEntity.noContent().build();

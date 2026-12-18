@@ -1,7 +1,6 @@
 package com.dairyfarm.entity;
 
 import com.dairyfarm.enums.*;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.*;
 
@@ -34,8 +33,4 @@ public class User {
     private Role role;
 
     private int tokenVersion;
-
-    @JsonIgnore
-    @Column(length = 64)
-    private String recoveryKeyHash;
 }

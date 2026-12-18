@@ -10,7 +10,9 @@ public interface UserService {
 
     void changePassword(ChangePasswordRequest request);
 
-    String createRecoveryKey(RecoveryKeyRequest request);
+    void requestPasswordReset(String email);
+
+    String verifyResetLink(String token);
 
     void resetPassword(ResetPasswordRequest request);
 }

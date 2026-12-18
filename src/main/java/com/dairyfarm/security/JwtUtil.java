@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -52,6 +53,30 @@ public class JwtUtil {
         return Jwts.parser()
                 .verifyWith(key)
                 .requireIssuer("DairyFarm")
+                .clock(() -> Date.from(clock.instant()))
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
+    public String issuePasswordReset(User user) {
+        Instant now = clock.instant();
+        return Jwts.builder()
+                .issuer("DairyFarmPasswordReset")
+                .id(UUID.randomUUID().toString())
+                .subject(user.getUserId().toString())
+                .claim("version", user.getTokenVersion())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(600)))
+                .signWith(key)
+                .compact();
+    }
+
+    public Claims verifyPasswordReset(String token) {
+        // The session filter requires a different issuer. Neither token can substitute for the other.
+        return Jwts.parser()
+                .verifyWith(key)
+                .requireIssuer("DairyFarmPasswordReset")
                 .clock(() -> Date.from(clock.instant()))
                 .build()
                 .parseSignedClaims(token)
