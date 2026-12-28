@@ -20,7 +20,7 @@ public class OrderRequest {
     private Long addressId;
 
     @NotNull
-    @Schema(example = "CASH_ON_DELIVERY")
+    @Schema(example = "CASH_ON_DELIVERY", description = "RAZORPAY_ME reserves the order for manual verification. Use the returned totalAmount and orderNumber in the payment note.")
     private PaymentMethod paymentMethod;
 
     @NotNull

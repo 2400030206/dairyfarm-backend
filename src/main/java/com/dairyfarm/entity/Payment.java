@@ -14,7 +14,6 @@ import java.time.Instant;
 @Getter
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
 public class Payment {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -36,6 +35,22 @@ public class Payment {
 
     @Column(unique = true)
     private String transactionId;
+
+    @Column(unique = true, length = 84)
+    private String submittedReference;
+
+    // Reserve a payment ID across both Razorpay flows, even if the original claim was a UTR.
+    @Column(unique = true, length = 84)
+    private String razorpayIdKey;
+
+    private Instant submittedAt;
+
+    private Long reviewedBy;
+
+    private Instant reviewedAt;
+
+    @Column(length = 250)
+    private String rejectionReason;
 
     @Column(unique = true)
     private String refundId;

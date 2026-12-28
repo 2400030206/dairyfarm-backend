@@ -16,6 +16,12 @@ import java.util.Optional;
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Payment findByOrder(Order order);
 
+    boolean existsBySubmittedReference(String reference);
+
+    boolean existsByRazorpayIdKeyAndPaymentIdNot(String key, Long paymentId);
+
+    boolean existsByTransactionIdIgnoreCaseAndPaymentIdNot(String transactionId, Long paymentId);
+
     Page<Payment> findByOrderUserUserId(Long id, Pageable pageable);
 
     @Query("select p.order.orderId from Payment p where p.gatewayOrderId=:gatewayId")

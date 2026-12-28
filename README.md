@@ -6,7 +6,7 @@ Java 17 Spring Boot backend for dairy sales and scheduled milk delivery. It runs
 
 Use a JDK 17 or 21, a running MySQL 8 server, and PowerShell. The Maven wrapper downloads Maven and libraries on first use.
 
-1. Open the project directory. Create the schema once with `database.sql` in MySQL Workbench or with the command below. Skip this step if `dairyfarm_db` already exists.
+1. Open the project directory. Create a new schema with `database.sql` in MySQL Workbench or with the command below. For existing tables, run [the Razorpay.me migration](migrations/20261228-razorpay-me.sql) on the application database before starting this version.
 2. Start DairyFarm. The launcher prompts for your MySQL password if `DB_PASSWORD` is unset.
 3. In a second local terminal, display the generated admin login. Keep it private.
 
@@ -99,7 +99,19 @@ All application code lives under `src/main/java/com/dairyfarm`.
 
 Send JSON with `Content-Type: application/json` and `Authorization: Bearer <token>` on protected endpoints. Use the login role to choose the UI. The server enforces authorization. Product search uses `name`, `categoryId`, `minPrice`, `maxPrice` and `available`. Paginated endpoints take zero-based `page` and `size` (1–100). Lists are in `content`. The `page` object contains number, size, totalElements and totalPages. Dates are ISO yyyy-MM-dd and event times are UTC instants. Error bodies contain `status`, `message` and `timestamp`. Successful deletion and password changes return 204. Invoices return PDF bytes.
 
-## Razorpay test mode
+## Razorpay.me manual verification
+
+Select `RAZORPAY_ME` at checkout. This method is independent of the optional Checkout test credentials. The customer must pay the exact final INR total at [the store’s Razorpay.me page](https://razorpay.me/@akkinenisaisathwik), enter the complete `DF-…` order number in **Add a note** and submit the receipt ID or bank UTR within the 15-minute reservation. A static payment page can accept multiple transfers. DairyConnect can prevent duplicate credits but cannot stop someone paying twice outside the app.
+
+Submission sets both payment states to `PENDING_VERIFICATION`. Stock stays reserved and the order remains `PENDING_PAYMENT` until review. The normal order, cash and Checkout controls cannot approve a claim. The scheduler continues to release reservations without submitted references.
+
+In **Admin → Payments**, select **Pending verification only** and **Review payment**. Check the merchant’s live Razorpay dashboard independently. Enter the captured INR amount, exact order note, case-sensitive `pay_…` ID and the bank reference if the customer used one. Check that the payment has no refund. This flow relies on the administrator’s dashboard check. The server compares those fields with the order and submitted reference, records the reviewer and time, and rejects reused payment IDs or references. Only a successful match confirms the order and counts it as revenue.
+
+Leave uncertain claims pending. Reject a confirmed mismatch with a customer-visible reason to cancel the order and release stock. Reconcile duplicate or late transfers directly with Razorpay. If a verified order is later cancelled, process its full refund in the live dashboard and record the processed refund ID in **Payments**. The Checkout test gateway cannot issue these refunds.
+
+For existing MySQL 8 databases use the [migration](migrations/20261228-razorpay-me.sql) before the first deployment. It expands the native enums and adds nullable fields and unique indexes. Production schema validation stays enabled. New local databases get the fields at first startup.
+
+## Razorpay Checkout test mode
 
 For the Windows launcher, run the following command in the backend directory to save or replace a local Razorpay test key pair. The secret prompt hides your input. The launcher stores the secret with Windows DPAPI in the ignored file `.env.razorpay.xml`. Restart the backend to load changes. A complete pair of environment variables takes precedence over the file.
 
@@ -109,7 +121,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Local.ps1 -SetRa
 
 Set `VITE_ONLINE_PAYMENTS=true` in `dairyfarm-frontend/.env.local` to enable the online payment options in the shop. The backend supplies the public key ID during checkout. Keep both the API secret and the separate webhook secret on the backend.
 
-Without test keys COD works and online checkout returns 503 before reserving stock. With keys, enable automatic capture and use [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) with the order ID and paise amount returned by the backend. Never send card details or a PIN to this API. The backend verifies the signature and fetches the payment from Razorpay before accepting a captured INR payment. A failed attempt can be retried on the same payment order until expiry.
+Without test keys COD and Razorpay.me work and Standard Checkout returns 503 before reserving stock. With keys, enable automatic capture and use [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) with the order ID and paise amount returned by the backend. Never send card details or a PIN to this API. The backend verifies the signature and fetches the payment from Razorpay before accepting a captured INR payment. A failed attempt can be retried on the same payment order until expiry.
 
 Configure a public HTTPS endpoint for `POST /api/payments/webhook` in Razorpay test mode. Use the [webhook signing instructions](https://razorpay.com/docs/webhooks/validate-test/). Subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`. The original bytes and X-Razorpay-Signature header must arrive unchanged. No JWT is required. Never expose your full development server publicly just to test webhooks.
 

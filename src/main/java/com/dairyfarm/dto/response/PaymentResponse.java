@@ -16,6 +16,8 @@ public class PaymentResponse {
 
     private Long orderId;
 
+    private String orderNumber;
+
     private PaymentMethod paymentMethod;
 
     private BigDecimal amount;
@@ -27,6 +29,14 @@ public class PaymentResponse {
     private String gatewayOrderId;
 
     private String transactionId;
+
+    private String submittedReference;
+
+    private Instant submittedAt;
+
+    private Instant reviewedAt;
+
+    private String rejectionReason;
 
     private String refundId;
 

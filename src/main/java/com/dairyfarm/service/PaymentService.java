@@ -6,6 +6,14 @@ import com.dairyfarm.dto.response.*;
 import org.springframework.data.domain.Page;
 
 public interface PaymentService {
+    PaymentResponse submitReference(Long id, RazorpayMeReferenceRequest request);
+
+    PaymentResponse verifyRazorpayMe(Long id, RazorpayMeVerificationRequest request);
+
+    PaymentResponse rejectRazorpayMe(Long id, RazorpayMeRejectionRequest request);
+
+    PaymentResponse recordRazorpayMeRefund(Long id, RazorpayMeRefundRequest request);
+
     CheckoutResponse createPayment(PaymentRequest request);
 
     PaymentResponse verifyPayment(VerifyPaymentRequest request);

@@ -20,6 +20,36 @@ import org.springframework.web.bind.annotation.*;
 public class PaymentController {
     @Autowired private PaymentService paymentService;
 
+    @Operation(summary = "Submit a Razorpay.me receipt for my reserved order",
+            description = "Pay the exact INR order total with the order number as the note. Submission only sets PENDING_VERIFICATION.")
+    @PostMapping("/payments/razorpay-me/{id}/reference")
+    public ResponseEntity<PaymentResponse> submitReference(
+            @PathVariable Long id, @Valid @RequestBody RazorpayMeReferenceRequest request) {
+        return ResponseEntity.ok(paymentService.submitReference(id, request));
+    }
+
+    @Operation(summary = "Admin • Match captured Razorpay.me dashboard details and confirm the order",
+            description = "Manually check the live dashboard first. Enter the amount, order note, payment ID and any submitted UTR for this order ID.")
+    @PostMapping("/admin/orders/{id}/razorpay-me/verify")
+    public ResponseEntity<PaymentResponse> verifyRazorpayMe(
+            @PathVariable Long id, @Valid @RequestBody RazorpayMeVerificationRequest request) {
+        return ResponseEntity.ok(paymentService.verifyRazorpayMe(id, request));
+    }
+
+    @Operation(summary = "Admin • Reject an unmatched Razorpay.me reference and release stock")
+    @PostMapping("/admin/orders/{id}/razorpay-me/reject")
+    public ResponseEntity<PaymentResponse> rejectRazorpayMe(
+            @PathVariable Long id, @Valid @RequestBody RazorpayMeRejectionRequest request) {
+        return ResponseEntity.ok(paymentService.rejectRazorpayMe(id, request));
+    }
+
+    @Operation(summary = "Admin • Record a processed full refund from the live Razorpay dashboard")
+    @PostMapping("/admin/orders/{id}/razorpay-me/refund")
+    public ResponseEntity<PaymentResponse> recordRazorpayMeRefund(
+            @PathVariable Long id, @Valid @RequestBody RazorpayMeRefundRequest request) {
+        return ResponseEntity.ok(paymentService.recordRazorpayMeRefund(id, request));
+    }
+
     @Operation(summary = "Create or reuse a Razorpay test order")
     @PostMapping("/payments/create")
     public ResponseEntity<CheckoutResponse> createPayment(

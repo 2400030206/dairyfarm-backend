@@ -77,6 +77,7 @@ public class OrderWorkflow {
 
     public boolean expired(Order order) {
         return order.getOrderStatus() == OrderStatus.PENDING_PAYMENT
+                && order.getExpiresAt() != null
                 && !clock.instant().isBefore(order.getExpiresAt());
     }
 
@@ -87,6 +88,12 @@ public class OrderWorkflow {
 
     // Called with the order row locked. The status guard prevents a second release.
     public void cancel(Order order) {
+        if (order.getPaymentStatus() == PaymentStatus.PENDING_VERIFICATION)
+            throw new ApiException(409, "Review the submitted payment before cancellation");
+        release(order);
+    }
+
+    void release(Order order) {
         OrderStatus status = order.getOrderStatus();
         if (status != OrderStatus.PENDING_PAYMENT
                 && status != OrderStatus.PLACED

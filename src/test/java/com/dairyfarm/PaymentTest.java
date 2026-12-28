@@ -56,6 +56,18 @@ class PaymentTest extends ApiTestSupport {
     }
 
     @Test
+    void manualPaymentsCannotUseCheckoutAndViceVersa() throws Exception {
+        String user = customer(), admin = admin();
+        var checkout = checkout(user, admin, "separate");
+        send("POST", "/payments/razorpay-me/" + checkout.get("orderId") + "/reference",
+                user, "{\"reference\":\"pay_Example123\"}", 409);
+        var manual = api("POST", "/orders/place", user,
+                cart(user, product(admin, 1), 1).replace("CASH_ON_DELIVERY", "RAZORPAY_ME"));
+        send("POST", "/payments/create", user, "{\"orderId\":" + manual.get("orderId") + "}", 400);
+        verify(gateway, times(1)).create(anyString(), anyLong());
+    }
+
+    @Test
     void validatesSignatureAmountAndDuplicateCallbacks() throws Exception {
         String user = customer();
         var order = checkout(user, admin(), "first");

@@ -66,7 +66,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderResponse placeOrder(OrderRequest request) {
         User user = current.lock();
-        if (request.getPaymentMethod() != PaymentMethod.CASH_ON_DELIVERY) gateway.requireEnabled();
+        if (request.getPaymentMethod().usesCheckout()) gateway.requireEnabled();
         String address = addresses.snapshot(request.getAddressId());
         Cart cart =
                 carts.findByUserUserId(user.getUserId())
@@ -172,17 +172,12 @@ public class OrderServiceImpl implements OrderService {
             throw new ApiException(
                     "Online payment amount outside supported range. Select cash on delivery.");
         }
-        payments.save(
-                new Payment(
-                        null,
-                        order,
-                        order.getTotalAmount(),
-                        PaymentStatus.PENDING,
-                        null,
-                        null,
-                        null,
-                        clock.instant(),
-                        null));
+        Payment payment = new Payment();
+        payment.setOrder(order);
+        payment.setAmount(order.getTotalAmount());
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setCreatedAt(clock.instant());
+        payments.save(payment);
         workflow.record(order, order.getOrderStatus());
         return order;
     }
