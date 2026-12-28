@@ -56,6 +56,7 @@ From the directory containing `pom.xml`, create the database with `mysql -u root
 | RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET | Optional test-mode key pair. Only `rzp_test_` key IDs are accepted. |
 | RAZORPAY_WEBHOOK_SECRET | Independent secret configured on the test webhook. |
 | CORS_ORIGINS | Comma-separated origins. Locally permits http://localhost:3000 and http://localhost:5173. |
+| SEED_SAMPLES | Defaults to `true` locally and `false` under `prod`. Set to `true` on the backend for a demonstration deployment. |
 
 ```sh
 ./mvnw clean compile
@@ -84,7 +85,8 @@ All application code lives under `src/main/java/com/dairyfarm`.
 ## Business rules
 
 - Public registration always creates a customer. The initializer creates one admin only when no admin exists and refuses to promote a customer. Email and role cannot be changed in the profile. Changing a password invalidates old JWTs. JWT lifetime defaults to 24 hours.
-- Product deletion deactivates the product. Availability is an admin switch. A positive saleable quantity is also required for purchase. The initial eight sample products and categories are inserted only into an empty local catalog. Demo batches expire after seven days. Change prices and receive fresh batches as needed.
+- Product deletion deactivates the product. Availability is an admin switch. A positive saleable quantity is also required for purchase.
+- With `SEED_SAMPLES=true`, startup inserts missing categories and up to ten demo products by case-insensitive name. Their photos use the storefront's `/images/*.webp` files. New products receive a dated batch with 7 to 180 days of demo shelf life. Restarts preserve existing products, prices, availability and batches, including sold-out or expired stock. Use the admin inventory screen to receive fresh stock. Turning seeding off leaves saved data in place.
 - Admin stock requests accept exactly one of `stockQuantity` (absolute) and `addQuantity` (increment). New units without an expiry date expire at the end of the current Kolkata day. Use explicit batch dates for real inventory. The expiry date is inclusive. Quantity reductions consume the earliest valid batches first. Admins can correct dates on unused, unexpired batches. A batch that has expired or supplied an order cannot be relabelled. Reports keep expired units separate.
 - The cart uses current prices. Checkout locks the customer and products in product ID order and reserves batches valid through the requested delivery day. Order items, customer name, email and delivery address are snapshots. Cancellation releases the original allocations once. Coupon use is reserved at checkout and released on cancellation. Percentage discounts round half up to paise.
 - COD starts at PLACED. Online orders start at PENDING_PAYMENT for 15 minutes. Order flow is PLACED → CONFIRMED → PACKED → OUT_FOR_DELIVERY → DELIVERED. Assign a delivery after confirmation and before dispatch. An admin must confirm collected cash while out for delivery. Cancellation is allowed before packing.
@@ -115,4 +117,4 @@ A captured payment on a cancelled or expired order enters REFUND_PENDING. Use th
 
 ## Production preparation
 
-Set `SPRING_PROFILES_ACTIVE=prod`, configure a least-privilege MySQL user, an explicit TLS-verified DB URL, restricted HTTPS origins, and secrets from a secret manager. Provision the schema with reviewed versioned migrations before startup. The production profile validates the schema, disables SQL output, Swagger and sample data. Local `ddl-auto=update` is for development only. Terminate TLS, limit request sizes and login attempts, protect logs, monitor payment failures, and test backup restoration. Keep online payments in test mode until a separate live gateway review. Rotate any secrets previously shared in chat before deployment.
+Set `SPRING_PROFILES_ACTIVE=prod`, configure a least-privilege MySQL user, an explicit TLS-verified DB URL, restricted HTTPS origins, and secrets from a secret manager. Provision the schema with reviewed versioned migrations before startup. The production profile validates the schema, disables SQL output and Swagger, and leaves sample data off by default. Local `ddl-auto=update` is for development only. Terminate TLS, limit request sizes and login attempts, protect logs, monitor payment failures, and test backup restoration. Keep online payments in test mode until a separate live gateway review. Rotate any secrets previously shared in chat before deployment.

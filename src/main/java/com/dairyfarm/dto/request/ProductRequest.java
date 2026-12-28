@@ -44,7 +44,7 @@ public class ProductRequest {
     private String unit;
 
     @Size(max = 1000)
-    @Pattern(regexp = "https?://.+")
+    @Pattern(regexp = "https?://.+|/images/[a-z0-9-]+\\.webp")
     @Schema(example = "https://example.com/milk.jpg")
     private String imageUrl;
 
