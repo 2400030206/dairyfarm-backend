@@ -32,6 +32,8 @@ class FeaturesTest extends ApiTestSupport {
         assertEquals(1, api("GET", "/wishlist", user, null).size());
         send("DELETE", "/wishlist/" + product, user, null, 204);
         String body = cart(user, product, 1).replace("}", ",\"couponCode\":\"milk10\"}");
+        var preview = api("POST", "/orders/preview", user, body);
+        assertEquals(46.80, preview.get("totalAmount").asDouble(), 0.001);
         var result = api("POST", "/orders/place", user, body);
         assertEquals(46.80, result.get("totalAmount").asDouble(), 0.001);
         cart(user, product, 1);

@@ -81,17 +81,19 @@ class PaymentTest extends ApiTestSupport {
         send("POST", "/payments/verify", user, body.replace("pay_first", "pay_second"), 401);
         var captured =
                 """
-{"id":"pay_first","order_id":"order_first","amount":5200,"currency":"INR","captured":true,"status":"captured"}
+{"id":"pay_first","order_id":"order_first","amount":5200,"currency":"INR","captured":true,"status":"captured","amount_refunded":0}
 """;
         when(gateway.payment("pay_first"))
                 .thenReturn(
                         mapper.readTree(captured.replace("5200", "100")),
+                        mapper.readTree(captured.replace("amount_refunded\":0", "amount_refunded\":10")),
                         mapper.readTree(captured));
         send("POST", "/payments/verify", user, body, 400);
+        send("POST", "/payments/verify", user, body, 409);
         for (int i = 0; i < 2; i++)
             assertEquals(
-                    "SUCCESS", api("POST", "/payments/verify", user, body).get("status").asText());
-        verify(gateway, times(2)).payment("pay_first");
+                    "PAID", api("POST", "/payments/verify", user, body).get("status").asText());
+        verify(gateway, times(3)).payment("pay_first");
         assertEquals(
                 "PLACED",
                 api("GET", "/orders/" + order.get("orderId"), user, null)
@@ -112,7 +114,7 @@ class PaymentTest extends ApiTestSupport {
         assertEquals(1, stock(product));
         String payload =
                 """
-{"id":"pay_late","order_id":"order_late","amount":5200,"currency":"INR","captured":true,"status":"captured"}
+{"id":"pay_late","order_id":"order_late","amount":5200,"currency":"INR","captured":true,"status":"captured","amount_refunded":0}
 """;
         when(gateway.payment("pay_late")).thenReturn(mapper.readTree(payload));
         String event =

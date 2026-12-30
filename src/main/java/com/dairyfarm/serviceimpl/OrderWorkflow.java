@@ -41,7 +41,7 @@ public class OrderWorkflow {
     public void paymentStatus(Order order, Payment payment, PaymentStatus status) {
         payment.setStatus(status);
         order.setPaymentStatus(status);
-        if (status == PaymentStatus.SUCCESS) payment.setPaidAt(clock.instant());
+        if (status == PaymentStatus.PAID) payment.setPaidAt(clock.instant());
         notifications.send(
                 order.getUser(), "Payment for " + order.getOrderNumber() + " is " + status);
     }
@@ -64,7 +64,7 @@ public class OrderWorkflow {
                             .findByOrder(order)
                             .orElseThrow(() -> new ApiException("Assign a delivery first"));
             if (next == OrderStatus.DELIVERED) {
-                if (order.getPaymentStatus() != PaymentStatus.SUCCESS)
+                if (order.getPaymentStatus().canonical() != PaymentStatus.PAID)
                     throw new ApiException("Confirm payment collection first");
                 d.setDeliveryStatus(DeliveryStatus.DELIVERED);
                 d.setDeliveredAt(clock.instant());
@@ -88,7 +88,7 @@ public class OrderWorkflow {
 
     // Called with the order row locked. The status guard prevents a second release.
     public void cancel(Order order) {
-        if (order.getPaymentStatus() == PaymentStatus.PENDING_VERIFICATION)
+        if (order.getPaymentStatus().canonical() == PaymentStatus.UNDER_VERIFICATION)
             throw new ApiException(409, "Review the submitted payment before cancellation");
         release(order);
     }
@@ -109,8 +109,10 @@ public class OrderWorkflow {
         deliveries.findByOrder(order).ifPresent(d -> d.setDeliveryStatus(DeliveryStatus.CANCELLED));
         redemptions.deleteByOrder(order);
         Payment payment = payments.findByOrder(order);
-        if (payment.getStatus() == PaymentStatus.SUCCESS) {
+        if (payment.getStatus().canonical() == PaymentStatus.PAID) {
             paymentStatus(order, payment, PaymentStatus.REFUND_PENDING);
+        } else if (payment.getStatus().canonical() == PaymentStatus.UNDER_VERIFICATION) {
+            paymentStatus(order, payment, PaymentStatus.REJECTED);
         } else {
             paymentStatus(order, payment, PaymentStatus.FAILED);
         }

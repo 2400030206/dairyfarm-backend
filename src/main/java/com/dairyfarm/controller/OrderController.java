@@ -20,6 +20,12 @@ import org.springframework.web.bind.annotation.*;
 public class OrderController {
     @Autowired private OrderService orderService;
 
+    @Operation(summary = "Review the current cart, delivery stock and discount without reserving anything")
+    @PostMapping("/orders/preview")
+    public ResponseEntity<CheckoutPreview> preview(@Valid @RequestBody OrderRequest request) {
+        return ResponseEntity.ok(orderService.preview(request));
+    }
+
     @Operation(summary = "Check out using current stock and prices")
     @PostMapping("/orders/place")
     public ResponseEntity<OrderResponse> placeOrder(@Valid @RequestBody OrderRequest request) {

@@ -36,7 +36,7 @@ class DeliveryTest extends ApiTestSupport {
         api("PATCH", update, admin, done);
         var tracking = api("GET", "/orders/" + id + "/track", user, null);
         assertEquals("DELIVERED", tracking.at("/order/orderStatus").asText());
-        assertEquals("SUCCESS", tracking.at("/order/paymentStatus").asText());
+        assertEquals("PAID", tracking.at("/order/paymentStatus").asText());
         assertEquals(5, tracking.path("history").size());
         String review = "{\"productId\":" + product + ",\"rating\":5,\"comment\":\"Fresh\"}";
         long reviewId = api("POST", "/reviews", user, review).get("reviewId").asLong();

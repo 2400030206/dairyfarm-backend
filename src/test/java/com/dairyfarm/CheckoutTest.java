@@ -48,6 +48,66 @@ class CheckoutTest extends ApiTestSupport {
         }
     }
 
+    @Test
+    void staleReviewRollsBackAndRetriesCannotConsumeAnotherCart() throws Exception {
+        String user = customer(), admin = admin();
+        long product = product(admin, 3);
+        String body = cart(user, product, 1).replace("}", ",\"checkoutId\":\"" + java.util.UUID.randomUUID() + "\"}");
+        var preview = api("POST", "/orders/preview", user, body);
+        assertEquals(52, preview.path("totalAmount").asInt());
+        assertEquals(3, stock(product));
+        String checked = body.replace("}", ",\"expectedTotal\":52}");
+        api("PATCH", "/admin/products/" + product + "/price", admin, "{\"price\":55}");
+        send("POST", "/orders/place", user, checked, 409);
+        assertEquals(3, stock(product));
+        assertEquals(0, api("GET", "/orders/my-orders", user, null).path("content").size());
+        api("POST", "/orders/place", user, body);
+        cart(user, product, 1);
+        send("POST", "/orders/place", user, body, 409);
+        assertEquals(2, stock(product));
+        assertEquals(1, api("GET", "/cart", user, null).path("items").size());
+    }
+
+    @Test
+    void sameCustomerCannotCheckOutTheSameCartTwice() throws Exception {
+        String user = customer();
+        long product = product(admin(), 2);
+        String body = cart(user, product, 1);
+        var barrier = new CyclicBarrier(2);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var a = pool.submit(() -> buy(barrier, user, body));
+            var b = pool.submit(() -> buy(barrier, user, body));
+            assertEquals(java.util.Set.of(200, 400),
+                    java.util.Set.of(a.get(20, TimeUnit.SECONDS), b.get(20, TimeUnit.SECONDS)));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, stock(product));
+    }
+
+    @Test
+    void apiRejectsExpiredDeliveryForPreviewAndPlacement() throws Exception {
+        String user = customer();
+        long product = product(admin(), 1);
+        String body = cart(user, product, 1).replaceFirst("[0-9]{4}-[0-9]{2}-[0-9]{2}", "2000-01-01");
+        send("POST", "/orders/preview", user, body, 400);
+        send("POST", "/orders/place", user, body, 400);
+        assertEquals(1, stock(product));
+    }
+
+    @Test
+    void slotsCloseAtTheStartOfTheWindowInKolkata() {
+        var zone = java.time.ZoneId.of("Asia/Kolkata");
+        var day = java.time.LocalDate.of(2026, 12, 30);
+        for (var slot : com.dairyfarm.enums.DeliverySlot.values()) {
+            int hour = slot.name().equals("MORNING") ? 6 : 17;
+            var cutoff = day.atTime(hour, 0).atZone(zone).toInstant();
+            assertTrue(slot.available(day, java.time.Clock.fixed(cutoff.minusSeconds(1), zone)));
+            assertFalse(slot.available(day, java.time.Clock.fixed(cutoff, zone)));
+        }
+    }
+
     private int buy(CyclicBarrier barrier, String token, String body) throws Exception {
         barrier.await(5, TimeUnit.SECONDS);
         return mvc.perform(

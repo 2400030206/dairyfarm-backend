@@ -8,6 +8,11 @@ target/
 .project
 .settings/
 .env*
+!.env.example
+.railway/
+*.p12
+*.pem
+*.key
 *.local.*
 application-local.properties
 Thumbs.db

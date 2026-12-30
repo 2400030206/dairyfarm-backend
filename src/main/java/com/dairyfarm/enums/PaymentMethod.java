@@ -6,9 +6,14 @@ public enum PaymentMethod {
     DEBIT_CARD,
     CASH_ON_DELIVERY,
     NET_BANKING,
-    RAZORPAY_ME;
+    RAZORPAY_LINK,
+    RAZORPAY_ME; // Existing rows and older clients.
+
+    public PaymentMethod canonical() {
+        return this == RAZORPAY_ME ? RAZORPAY_LINK : this;
+    }
 
     public boolean usesCheckout() {
-        return this != CASH_ON_DELIVERY && this != RAZORPAY_ME;
+        return this != CASH_ON_DELIVERY && canonical() != RAZORPAY_LINK;
     }
 }

@@ -19,6 +19,8 @@ import java.util.Optional;
 public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByUserUserId(Long userId, Pageable pageable);
 
+    boolean existsByOrderNumber(String orderNumber);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from CustomerOrder o where o.orderId=:id")
     Optional<Order> lockById(Long id);

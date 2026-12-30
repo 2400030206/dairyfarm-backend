@@ -12,6 +12,8 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,11 +23,29 @@ public class PaymentController {
     @Autowired private PaymentService paymentService;
 
     @Operation(summary = "Submit a Razorpay.me receipt for my reserved order",
-            description = "Pay the exact INR order total with the order number as the note. Submission only sets PENDING_VERIFICATION.")
+            description = "Pay the exact INR order total with the order number as the note. Submission only sets UNDER_VERIFICATION.")
     @PostMapping("/payments/razorpay-me/{id}/reference")
     public ResponseEntity<PaymentResponse> submitReference(
             @PathVariable Long id, @Valid @RequestBody RazorpayMeReferenceRequest request) {
-        return ResponseEntity.ok(paymentService.submitReference(id, request));
+        return ResponseEntity.ok(paymentService.submitReference(id, request, null));
+    }
+
+    @Operation(summary = "Submit my UTR with an optional private JPEG or PNG receipt (2 MB)")
+    @PostMapping(value = "/payments/razorpay-me/{id}/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<PaymentResponse> receipt(
+            @PathVariable Long id,
+            @Valid @ModelAttribute RazorpayMeReceiptRequest request) {
+        return ResponseEntity.ok(paymentService.submitReference(id, request, request.getScreenshot()));
+    }
+
+    @Operation(summary = "Admin • View a customer payment screenshot")
+    @GetMapping("/admin/payments/{paymentId}/screenshot")
+    public ResponseEntity<byte[]> screenshot(@PathVariable Long paymentId) {
+        var screenshot = paymentService.screenshot(paymentId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(screenshot.getContentType()))
+                .body(screenshot.getImage());
     }
 
     @Operation(summary = "Admin • Match captured Razorpay.me dashboard details and confirm the order",
@@ -50,7 +70,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.recordRazorpayMeRefund(id, request));
     }
 
-    @Operation(summary = "Create or reuse a Razorpay test order")
+    @Operation(summary = "Create or reuse a Razorpay Checkout order")
     @PostMapping("/payments/create")
     public ResponseEntity<CheckoutResponse> createPayment(
             @Valid @RequestBody PaymentRequest request) {

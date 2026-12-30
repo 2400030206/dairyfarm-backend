@@ -4,6 +4,8 @@ import com.dairyfarm.exception.ApiException;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.core.env.Environment;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class RazorpayConfig {
@@ -16,11 +18,28 @@ public class RazorpayConfig {
     @Value("${app.razorpay.webhook-secret}")
     private String webhookSecret;
 
+    @Value("${app.razorpay.payment-link}")
+    private String paymentLink;
+
+    @Autowired private Environment environment;
+
+    public String paymentLink() {
+        if (!paymentLink.matches("https://razorpay[.]me/@[A-Za-z0-9_.-]+"))
+            throw new ApiException(503, "The payment link is unavailable. Please contact the store.");
+        return paymentLink;
+    }
+
+    public boolean live() {
+        return keyId.startsWith("rzp_live_") && !keySecret.isBlank();
+    }
+
     public void requireEnabled() {
-        if (!keyId.startsWith("rzp_test_") || keySecret.isBlank()) {
+        boolean localTest = !environment.matchesProfiles("prod")
+                && keyId.startsWith("rzp_test_") && !keySecret.isBlank();
+        if (!localTest && (!live() || webhookSecret.isBlank())) {
             throw new ApiException(
                     503,
-                    "Online payments require Razorpay test credentials. Use cash on delivery.");
+                    "Integrated Checkout is disabled. Use Razorpay.me or cash on delivery.");
         }
     }
 

@@ -72,10 +72,24 @@ public class CouponServiceImpl implements CouponService {
     @Override
     public BigDecimal redeem(String code, Order order) {
         if (code == null || code.isBlank()) return BigDecimal.ZERO;
-        Coupon coupon =
-                coupons.findByCode(code.trim().toUpperCase(Locale.ROOT))
-                        .orElseThrow(() -> new ApiException("Unknown coupon"));
-        BigDecimal total = order.getTotalAmount();
+        Coupon coupon = find(code);
+        BigDecimal discount = calculate(coupon, order.getTotalAmount());
+        redemptions.save(new CouponRedemption(null, order, coupon, discount));
+        return discount;
+    }
+
+    @Override
+    public BigDecimal preview(String code, BigDecimal total) {
+        if (code == null || code.isBlank()) return BigDecimal.ZERO;
+        return calculate(find(code), total);
+    }
+
+    private Coupon find(String code) {
+        return coupons.findByCode(code.trim().toUpperCase(Locale.ROOT))
+                .orElseThrow(() -> new ApiException("Unknown coupon"));
+    }
+
+    private BigDecimal calculate(Coupon coupon, BigDecimal total) {
         if (coupon.getExpiryDate().isBefore(LocalDate.now(clock))
                 || total.compareTo(coupon.getMinimumOrderAmount()) < 0
                 || redemptions.countByCoupon(coupon) >= coupon.getUsageLimit())
@@ -84,8 +98,6 @@ public class CouponServiceImpl implements CouponService {
         if (coupon.getDiscountType() == DiscountType.PERCENTAGE) {
             discount = total.multiply(discount).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
         }
-        discount = discount.min(total);
-        redemptions.save(new CouponRedemption(null, order, coupon, discount));
-        return discount;
+        return discount.min(total);
     }
 }

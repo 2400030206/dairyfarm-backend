@@ -46,4 +46,12 @@ public class OrderResponse {
     private Instant expiresAt;
 
     private Long subscriptionId;
+
+    private String paymentLink;
+
+    private String submittedReference;
+
+    private String transactionId;
+
+    private String rejectionReason;
 }

@@ -6,6 +6,7 @@ import com.dairyfarm.dto.response.*;
 import com.dairyfarm.entity.*;
 import com.dairyfarm.enums.*;
 import com.dairyfarm.exception.ApiException;
+import com.dairyfarm.exception.ResourceNotFoundException;
 import com.dairyfarm.repository.*;
 import com.dairyfarm.security.CurrentUser;
 import com.dairyfarm.security.Signatures;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -27,6 +29,8 @@ import java.util.Locale;
 @Transactional
 public class PaymentServiceImpl implements PaymentService {
     @Autowired private PaymentRepository payments;
+
+    @Autowired private PaymentScreenshotRepository screenshots;
 
     @Autowired private OrderWorkflow workflow;
 
@@ -42,8 +46,16 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Autowired private NotificationService notifications;
 
+    @PreAuthorize("hasRole('ADMIN')")
     @Override
-    public PaymentResponse submitReference(Long id, RazorpayMeReferenceRequest request) {
+    public PaymentScreenshot screenshot(Long paymentId) {
+        return screenshots.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment screenshot"));
+    }
+
+    @Override
+    public PaymentResponse submitReference(
+            Long id, RazorpayMeReferenceRequest request, MultipartFile screenshot) {
         Order order = workflow.lock(id);
         current.checkOwner(order.getUser());
         Payment payment = requireRazorpayMe(order, PaymentStatus.PENDING);
@@ -58,22 +70,24 @@ public class PaymentServiceImpl implements PaymentService {
             if (payments.existsBySubmittedReference(reference))
                 throw new ApiException(409, "Payment reference already submitted");
         }
+        if (screenshot != null)
+            screenshots.save(ReceiptImages.read(payment.getPaymentId(), screenshot));
         payment.setSubmittedReference(reference);
         payment.setSubmittedAt(clock.instant());
         // Keep the stock reservation while an administrator checks the live dashboard.
         order.setExpiresAt(null);
-        workflow.paymentStatus(order, payment, PaymentStatus.PENDING_VERIFICATION);
+        workflow.paymentStatus(order, payment, PaymentStatus.UNDER_VERIFICATION);
         notifications.alertAdmins("Review Razorpay.me payment for " + order.getOrderNumber());
         return response(payment);
     }
 
     private Payment requireRazorpayMe(Order order, PaymentStatus expected) {
-        if (order.getPaymentMethod() != PaymentMethod.RAZORPAY_ME
+        if (order.getPaymentMethod().canonical() != PaymentMethod.RAZORPAY_LINK
                 || order.getOrderStatus() != OrderStatus.PENDING_PAYMENT
-                || order.getPaymentStatus() != expected)
+                || order.getPaymentStatus().canonical() != expected)
             throw new ApiException(409, "Order is not awaiting this Razorpay.me action");
         Payment payment = payments.findByOrder(order);
-        if (payment.getStatus() != expected || payment.getTransactionId() != null
+        if (payment.getStatus().canonical() != expected || payment.getTransactionId() != null
                 || payment.getGatewayOrderId() != null
                 || payment.getAmount().compareTo(order.getTotalAmount()) != 0)
             throw new ApiException(409, "Inconsistent payment details");
@@ -94,7 +108,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public PaymentResponse verifyRazorpayMe(Long id, RazorpayMeVerificationRequest request) {
         Order order = workflow.lock(id);
-        Payment payment = requireRazorpayMe(order, PaymentStatus.PENDING_VERIFICATION);
+        Payment payment = requireRazorpayMe(order, PaymentStatus.UNDER_VERIFICATION);
         if (!Boolean.TRUE.equals(request.getCaptured())
                 || payment.getAmount().compareTo(request.getAmount()) != 0
                 || !order.getOrderNumber().equals(request.getOrderNumber()))
@@ -107,11 +121,20 @@ public class PaymentServiceImpl implements PaymentService {
                 : !reference.equalsIgnoreCase(request.getUtr())))
             throw new ApiException("Dashboard payment ID or UTR does not match the receipt");
 
+        // When live API access is available, also check the provider before admin approval.
+        if (config.live()) {
+            JsonNode remote = gateway.payment(transactionId);
+            checkAmount(remote, payment);
+            requireCaptured(remote, transactionId);
+            String rrn = remote.path("acquirer_data").path("rrn").asText("");
+            if (!reference.startsWith("pay_") && !rrn.isBlank() && !reference.equalsIgnoreCase(rrn))
+                throw new ApiException("Bank reference does not match Razorpay");
+        }
         reservePaymentId(payment, transactionId);
         payment.setTransactionId(transactionId);
         payment.setReviewedBy(current.id());
         payment.setReviewedAt(clock.instant());
-        workflow.paymentStatus(order, payment, PaymentStatus.SUCCESS);
+        workflow.paymentStatus(order, payment, PaymentStatus.PAID);
         workflow.record(order, OrderStatus.PLACED);
         workflow.advance(order, OrderStatus.CONFIRMED);
         return response(payment);
@@ -121,7 +144,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public PaymentResponse rejectRazorpayMe(Long id, RazorpayMeRejectionRequest request) {
         Order order = workflow.lock(id);
-        Payment payment = requireRazorpayMe(order, PaymentStatus.PENDING_VERIFICATION);
+        Payment payment = requireRazorpayMe(order, PaymentStatus.UNDER_VERIFICATION);
         payment.setReviewedBy(current.id());
         payment.setReviewedAt(clock.instant());
         payment.setRejectionReason(request.getReason().trim());
@@ -134,7 +157,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentResponse recordRazorpayMeRefund(Long id, RazorpayMeRefundRequest request) {
         Order order = workflow.lock(id);
         Payment payment = payments.findByOrder(order);
-        if (order.getPaymentMethod() != PaymentMethod.RAZORPAY_ME
+        if (order.getPaymentMethod().canonical() != PaymentMethod.RAZORPAY_LINK
                 || order.getOrderStatus() != OrderStatus.CANCELLED
                 || payment.getStatus() != PaymentStatus.REFUND_PENDING
                 || payment.getAmount().compareTo(request.getAmount()) != 0
@@ -216,9 +239,7 @@ public class PaymentServiceImpl implements PaymentService {
                 workflow.paymentStatus(order, payment, PaymentStatus.FAILED);
             return;
         }
-        if (!status.equals("captured") || !remote.path("captured").asBoolean()) {
-            throw new ApiException(409, "Payment capture has not been confirmed");
-        }
+        requireCaptured(remote, transactionId);
         // Funds arriving after stock release must never reopen the order.
         if (workflow.expired(order)) workflow.cancel(order);
         reservePaymentId(payment, transactionId);
@@ -226,7 +247,7 @@ public class PaymentServiceImpl implements PaymentService {
         if (order.getOrderStatus() == OrderStatus.CANCELLED) {
             workflow.paymentStatus(order, payment, PaymentStatus.REFUND_PENDING);
         } else if (order.getOrderStatus() == OrderStatus.PENDING_PAYMENT) {
-            workflow.paymentStatus(order, payment, PaymentStatus.SUCCESS);
+            workflow.paymentStatus(order, payment, PaymentStatus.PAID);
             workflow.record(order, OrderStatus.PLACED);
         } else {
             throw new ApiException(409, "Unexpected payment state");
@@ -317,6 +338,17 @@ public class PaymentServiceImpl implements PaymentService {
         return payment.getAmount().movePointRight(2).longValueExact();
     }
 
+    private void requireCaptured(JsonNode remote, String transactionId) {
+        if (!transactionId.equals(remote.path("id").asText())
+                || !"captured".equals(remote.path("status").asText())
+                || !remote.path("captured").asBoolean()
+                || !remote.path("amount_refunded").isIntegralNumber()
+                || remote.path("amount_refunded").asLong() != 0
+                || remote.hasNonNull("refund_status")) {
+            throw new ApiException(409, "An unrefunded capture could not be verified");
+        }
+    }
+
     private void checkAmount(JsonNode remote, Payment payment) {
         if (!"INR".equals(remote.path("currency").asText())
                 || !remote.path("amount").isIntegralNumber()
@@ -335,9 +367,9 @@ public class PaymentServiceImpl implements PaymentService {
             throw new ApiException("Cash collection requires a COD order out for delivery");
         }
         Payment payment = payments.findByOrder(order);
-        if (payment.getStatus() != PaymentStatus.SUCCESS) {
+        if (payment.getStatus().canonical() != PaymentStatus.PAID) {
             payment.setTransactionId("COD-" + order.getOrderNumber());
-            workflow.paymentStatus(order, payment, PaymentStatus.SUCCESS);
+            workflow.paymentStatus(order, payment, PaymentStatus.PAID);
         }
         return response(payment);
     }
@@ -359,10 +391,10 @@ public class PaymentServiceImpl implements PaymentService {
                 p.getPaymentId(),
                 p.getOrder().getOrderId(),
                 p.getOrder().getOrderNumber(),
-                p.getOrder().getPaymentMethod(),
+                p.getOrder().getPaymentMethod().canonical(),
                 p.getAmount(),
                 "INR",
-                p.getStatus(),
+                p.getStatus().canonical(),
                 p.getGatewayOrderId(),
                 p.getTransactionId(),
                 p.getSubmittedReference(),
@@ -371,6 +403,9 @@ public class PaymentServiceImpl implements PaymentService {
                 p.getRejectionReason(),
                 p.getRefundId(),
                 p.getCreatedAt(),
-                p.getPaidAt());
+                p.getPaidAt(),
+                p.getOrder().getCustomerName(),
+                p.getOrder().getCustomerEmail(),
+                p.getSubmittedAt() != null && screenshots.existsById(p.getPaymentId()));
     }
 }

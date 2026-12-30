@@ -28,6 +28,11 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(status, message, LocalDateTime.now(clock)));
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> tooLarge() {
+        return error(413, "The screenshot must be 2 MB or smaller");
+    }
+
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> application(ApiException ex) {
         return error(ex.getStatus(), ex.getMessage());

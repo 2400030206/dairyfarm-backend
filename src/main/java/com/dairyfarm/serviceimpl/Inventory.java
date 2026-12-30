@@ -38,6 +38,8 @@ public class Inventory {
     }
 
     public void check(Product product, int quantity, LocalDate date) {
+        if (product.getPrice() == null || product.getPrice().signum() <= 0)
+            throw new ApiException("Product price is unavailable");
         if (!product.isAvailable()) throw new ApiException("Product is unavailable");
         if (quantity < 1 || batches.available(product.getProductId(), date) < quantity) {
             throw new ApiException("Insufficient unexpired stock for " + product.getProductName());

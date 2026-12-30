@@ -79,7 +79,7 @@ Start the service using [README.md](README.md) and open [Swagger UI](http://loca
 ```
 
 2. Add an available product with `POST /api/cart/add`. Use `GET /api/cart` to read the itemId. Set a quantity using `PUT /api/cart/{itemId}` with `{"quantity":2}`. Verify the total and record the original product stock.
-3. Send `POST /api/orders/place` with `{"addressId":1,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING"}`. The default delivery date is today. Optionally set `expectedDeliveryDate`. Expect PLACED with PENDING payment, reduced stock, and an empty cart. Check `GET /api/orders/my-orders` and `GET /api/orders/{id}/track`.
+3. Send `POST /api/orders/place` with `{"addressId":1,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING"}`. Include a future `expectedDeliveryDate` if the slot has already started today (Asia/Kolkata). Expect PLACED with PENDING payment, reduced stock, and an empty cart. Check `GET /api/orders/my-orders` and `GET /api/orders/{id}/track`.
 4. Update the product price as admin. Verify the order still shows the original price. Register and sign in as a second customer. Opening, cancelling or downloading the first customer's order must return 404.
 5. Switch back to the owner. Use `PATCH /api/orders/{id}/cancel`. Confirm the quantity returns to its original value. A repeat cancellation must return 400 without adding stock again. In the automated concurrency test two independent requests compete for a single unit.
 
@@ -94,8 +94,8 @@ Start the service using [README.md](README.md) and open [Swagger UI](http://loca
 
 Use an isolated local database and synthetic references for this walkthrough. The public Razorpay.me link accepts real money. Keep the link closed for tests.
 
-1. Place a cart order with `{"addressId":1,"paymentMethod":"RAZORPAY_ME","deliverySlot":"MORNING"}`. Save the numeric order ID, full order number and final amount. Expect `PENDING_PAYMENT` with payment `PENDING`.
-2. As the owner, send `POST /api/payments/razorpay-me/{id}/reference` with `{"reference":"612345678901"}`. Check that payment history shows `PENDING_VERIFICATION`, empty paid time and no verified transaction ID. Expect 409 for another submission or reuse on a different order. A second customer gets 404.
+1. Call `POST /api/orders/preview` before placing a cart order. Select a future slot and add an ISO `expectedDeliveryDate` to the example. Place a cart order with `{"addressId":1,"paymentMethod":"RAZORPAY_LINK","deliverySlot":"MORNING"}`. Save the numeric order ID, full order number and final amount. Expect `PENDING_PAYMENT` with payment `PENDING`.
+2. As the owner, send `POST /api/payments/razorpay-me/{id}/reference` with `{"reference":"612345678901"}`. Check that payment history shows `UNDER_VERIFICATION`, empty paid time and no verified transaction ID. Expect 409 for another submission or reuse on a different order. A second customer gets 404. To include a screenshot, use the multipart `/receipt` route instead of `/reference`. Only an admin can fetch `GET /api/admin/payments/{paymentId}/screenshot`.
 3. With the admin token, find the claim in `GET /api/admin/payments`. On live orders, use the captured, unrefunded transaction in the live Razorpay dashboard as the source for every field. For this local test use the saved order number, exact total, a synthetic payment ID and matching UTR. Send `POST /api/admin/orders/{id}/razorpay-me/verify`.
 
 ```json
@@ -108,8 +108,8 @@ Use an isolated local database and synthetic references for this walkthrough. Th
 }
 ```
 
-4. Try mismatched amount, order note or UTR first. Expect 400 and no change. A customer receives 403. Correct values give `SUCCESS` and `CONFIRMED`. Replay gets 409. If the original reference was the payment ID, omit `utr` and match that exact ID.
-5. On a separate pending claim test `POST /api/admin/orders/{id}/razorpay-me/reject` with `{"reason":"No matching payment found"}`. Expect `FAILED`, cancellation and a single stock release.
+4. Try mismatched amount, order note or UTR first. Expect 400 and no change. A customer receives 403. Correct values give `PAID` and `CONFIRMED`. Replay gets 409. If the original reference was the payment ID, omit `utr` and match that exact ID.
+5. On a separate pending claim test `POST /api/admin/orders/{id}/razorpay-me/reject` with `{"reason":"No matching payment found"}`. Expect `REJECTED`, cancellation and a single stock release.
 6. Cancel the verified order. Expect `REFUND_PENDING`. For a completed dashboard refund use `POST /api/admin/orders/{id}/razorpay-me/refund` with `{"amount":52,"transactionId":"pay_AbCdEf12345678","refundId":"rfnd_AbCdEf12345678"}`. Expect `REFUNDED`.
 
 ## 5. Razorpay Checkout test-mode payments

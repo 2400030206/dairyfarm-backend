@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -22,6 +23,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     boolean existsByTransactionIdIgnoreCaseAndPaymentIdNot(String transactionId, Long paymentId);
 
+    @Override
+    @EntityGraph(attributePaths = "order")
+    Page<Payment> findAll(Pageable pageable);
+
+    @EntityGraph(attributePaths = "order")
     Page<Payment> findByOrderUserUserId(Long id, Pageable pageable);
 
     @Query("select p.order.orderId from Payment p where p.gatewayOrderId=:gatewayId")
@@ -31,10 +37,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Optional<Long> orderForTransaction(String transactionId);
 
     @Query(
-            "select coalesce(sum(p.amount),0) from Payment p where p.status=:status and"
+            "select coalesce(sum(p.amount),0) from Payment p where p.status in :statuses and"
                     + " p.paidAt>=:start and p.paidAt<:end")
-    BigDecimal revenue(PaymentStatus status, Instant start, Instant end);
+    BigDecimal revenue(List<PaymentStatus> statuses, Instant start, Instant end);
 
-    @Query("select coalesce(sum(p.amount),0) from Payment p where p.status=:status")
-    BigDecimal total(PaymentStatus status);
+    @Query("select coalesce(sum(p.amount),0) from Payment p where p.status in :statuses")
+    BigDecimal total(List<PaymentStatus> statuses);
 }

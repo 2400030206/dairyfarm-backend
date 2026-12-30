@@ -43,4 +43,10 @@ public class PaymentResponse {
     private Instant createdAt;
 
     private Instant paidAt;
+
+    private String customerName;
+
+    private String customerEmail;
+
+    private boolean hasScreenshot;
 }

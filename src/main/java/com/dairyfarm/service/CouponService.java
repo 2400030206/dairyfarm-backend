@@ -12,5 +12,7 @@ public interface CouponService {
 
     List<CouponResponse> getCoupons();
 
+    BigDecimal preview(String code, BigDecimal total);
+
     BigDecimal redeem(String code, Order order);
 }

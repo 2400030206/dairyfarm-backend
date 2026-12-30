@@ -22,6 +22,8 @@ import java.util.List;
 @Transactional(readOnly = true)
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminServiceImpl implements AdminService {
+    private static final List<PaymentStatus> COLLECTED = List.of(PaymentStatus.PAID, PaymentStatus.SUCCESS);
+
     @Autowired private UserRepository users;
 
     @Autowired private ProductRepository products;
@@ -94,7 +96,7 @@ public class AdminServiceImpl implements AdminService {
 
     @Override
     public BigDecimal getTotalRevenue() {
-        return transactions.total(PaymentStatus.SUCCESS);
+        return transactions.total(COLLECTED);
     }
 
     @Override
@@ -114,7 +116,7 @@ public class AdminServiceImpl implements AdminService {
 
     private BigDecimal revenue(LocalDate first, LocalDate last) {
         return transactions.revenue(
-                PaymentStatus.SUCCESS,
+                COLLECTED,
                 first.atStartOfDay(clock.getZone()).toInstant(),
                 last.plusDays(1).atStartOfDay(clock.getZone()).toInstant());
     }

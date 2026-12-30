@@ -14,6 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @SpringBootTest(
@@ -97,9 +99,9 @@ abstract class ApiTestSupport {
                 token,
                 "{\"productId\":" + productId + ",\"quantity\":" + quantity + "}");
         return """
-        {"addressId":%d,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING"}
+        {"addressId":%d,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING","expectedDeliveryDate":"%s"}
         """
-                .formatted(address(token));
+                .formatted(address(token), LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(1));
     }
 
     long product(String token, int count) throws Exception {
@@ -108,9 +110,9 @@ abstract class ApiTestSupport {
                         "/admin/products",
                         token,
                         """
-{"productName":"%s","categoryId":1,"unit":"litre","stockQuantity":%d,"price":52,"available":true}
+{"productName":"%s","categoryId":1,"unit":"litre","stockQuantity":%d,"price":52,"available":true,"expiryDate":"%s"}
 """
-                                .formatted(UUID.randomUUID(), count))
+                                .formatted(UUID.randomUUID(), count, LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(4)))
                 .get("productId")
                 .asLong();
     }

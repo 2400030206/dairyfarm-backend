@@ -71,7 +71,7 @@ public class RazorpayGateway {
             return result;
         } catch (RestClientException ex) {
             throw new ApiException(
-                    502, "Razorpay request failed. Check test credentials and gateway status.");
+                    502, "Razorpay request failed. Check credentials and gateway status.");
         }
     }
 }

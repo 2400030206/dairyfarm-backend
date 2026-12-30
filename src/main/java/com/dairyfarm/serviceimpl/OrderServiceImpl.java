@@ -64,34 +64,98 @@ public class OrderServiceImpl implements OrderService {
     private int timeoutMinutes;
 
     @Override
-    public OrderResponse placeOrder(OrderRequest request) {
+    public CheckoutPreview preview(OrderRequest request) {
         User user = current.lock();
-        if (request.getPaymentMethod().usesCheckout()) gateway.requireEnabled();
-        String address = addresses.snapshot(request.getAddressId());
-        Cart cart =
-                carts.findByUserUserId(user.getUserId())
-                        .orElseThrow(() -> new ApiException("Empty cart"));
+        LocalDate date = deliveryDate(request);
+        addresses.snapshot(request.getAddressId());
+        List<OrderItemResponse> items = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        for (var entry : quantities(cart(user)).entrySet()) {
+            Product product = inventory.lock(entry.getKey());
+            int quantity = entry.getValue();
+            inventory.check(product, quantity, date);
+            BigDecimal line = product.getPrice().multiply(BigDecimal.valueOf(quantity));
+            subtotal = subtotal.add(line);
+            items.add(new OrderItemResponse(entry.getKey(), product.getProductName(), quantity,
+                    product.getPrice(), line));
+        }
+        BigDecimal discount = coupons.preview(request.getCouponCode(), subtotal);
+        BigDecimal total = subtotal.subtract(discount);
+        validateAmount(request.getPaymentMethod(), total);
+        return new CheckoutPreview(items, discount, total);
+    }
+
+    private LocalDate deliveryDate(OrderRequest request) {
+        PaymentMethod method = request.getPaymentMethod().canonical();
+        if (method.usesCheckout()) gateway.requireEnabled();
+        if (method == PaymentMethod.RAZORPAY_LINK) gateway.paymentLink();
+        LocalDate date = request.getExpectedDeliveryDate();
+        if (date == null) date = LocalDate.now(clock);
+        if (!request.getDeliverySlot().available(date, clock))
+            throw new ApiException("Choose a future delivery slot. Times are in Asia/Kolkata.");
+        return date;
+    }
+
+    private Cart cart(User user) {
+        return carts.findByUserUserId(user.getUserId())
+                .orElseThrow(() -> new ApiException("Empty cart"));
+    }
+
+    private Map<Long, Integer> quantities(Cart cart) {
         Map<Long, Integer> quantities = new TreeMap<>();
         for (CartItem item : cartItems.findByCartOrderByProductProductIdAsc(cart)) {
             quantities.put(item.getProduct().getProductId(), item.getQuantity());
         }
         if (quantities.isEmpty()) throw new ApiException("Empty cart");
-        LocalDate date = request.getExpectedDeliveryDate();
-        if (date == null) date = LocalDate.now(clock);
-        if (date.isBefore(LocalDate.now(clock)))
-            throw new ApiException("Delivery date is in the past");
-        Order order =
-                create(
-                        user,
-                        quantities,
-                        address,
-                        request.getPaymentMethod(),
-                        date,
-                        request.getDeliverySlot(),
-                        request.getCouponCode(),
-                        null);
+        return quantities;
+    }
+
+    @Override
+    public OrderResponse placeOrder(OrderRequest request) {
+        // Serialize checkout with cart writes. A retry cannot consume a refilled cart.
+        User user = current.lock();
+        String number = "DF-" + (request.getCheckoutId() == null ? UUID.randomUUID() : request.getCheckoutId());
+        if (orders.existsByOrderNumber(number))
+            throw new ApiException(409, "Order already submitted. Check My Orders before retrying.");
+        LocalDate date = deliveryDate(request);
+        Cart cart = cart(user);
+        Order order = create(user, quantities(cart), addresses.snapshot(request.getAddressId()),
+                request.getPaymentMethod().canonical(), date, request.getDeliverySlot(),
+                request.getCouponCode(), null, number);
+        if (!request.getDeliverySlot().available(date, clock))
+            throw new ApiException(409, "The delivery window has started. Choose another slot.");
+        checkReview(request, order);
         cartItems.deleteByCart(cart);
         return response(order);
+    }
+
+    // A stale review rolls back the entire transaction including coupon and batch allocations.
+    private void checkReview(OrderRequest request, Order order) {
+        var reviewed = request.getReviewedItems();
+        if (request.getExpectedTotal() != null
+                && order.getTotalAmount().compareTo(request.getExpectedTotal()) != 0)
+            throw new ApiException(409, "Your total changed. Review your cart again.");
+        if (reviewed == null) return;
+        if (reviewed.size() != order.getItems().size()) throw changedCart();
+        for (int i = 0; i < reviewed.size(); i++) {
+            var before = reviewed.get(i);
+            OrderItem item = order.getItems().get(i);
+            if (!before.productId().equals(item.getProduct().getProductId())
+                    || before.quantity() != item.getQuantity()
+                    || before.unitPrice().compareTo(item.getUnitPrice()) != 0)
+                throw changedCart();
+        }
+    }
+
+    private ApiException changedCart() {
+        return new ApiException(409, "Cart items or prices changed. Review your cart again.");
+    }
+
+    private void validateAmount(PaymentMethod method, BigDecimal total) {
+        if (method != PaymentMethod.CASH_ON_DELIVERY
+                && (total.compareTo(BigDecimal.ONE) < 0
+                        || total.compareTo(new BigDecimal("999999999.99")) > 0))
+            throw new ApiException("Online payment amount outside supported range. Select cash on delivery.");
     }
 
     @Override
@@ -106,7 +170,8 @@ public class OrderServiceImpl implements OrderService {
                 date,
                 subscription.getDeliverySlot(),
                 null,
-                subscription);
+                subscription,
+                "DF-" + UUID.randomUUID());
     }
 
     private Order create(
@@ -117,9 +182,10 @@ public class OrderServiceImpl implements OrderService {
             LocalDate date,
             DeliverySlot slot,
             String code,
-            Subscription subscription) {
+            Subscription subscription,
+            String orderNumber) {
         Order order = new Order();
-        order.setOrderNumber("DF-" + UUID.randomUUID());
+        order.setOrderNumber(orderNumber);
         order.setUser(user);
         order.setCustomerName(user.getFullName());
         order.setCustomerEmail(user.getEmail());
@@ -166,12 +232,7 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal discount = coupons.redeem(code, order);
         order.setDiscount(discount);
         order.setTotalAmount(total.subtract(discount));
-        if (online
-                && (order.getTotalAmount().compareTo(BigDecimal.ONE) < 0
-                        || order.getTotalAmount().compareTo(new BigDecimal("999999999.99")) > 0)) {
-            throw new ApiException(
-                    "Online payment amount outside supported range. Select cash on delivery.");
-        }
+        validateAmount(method, order.getTotalAmount());
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setAmount(order.getTotalAmount());
@@ -254,6 +315,10 @@ public class OrderServiceImpl implements OrderService {
         }
         Long subscriptionId =
                 o.getSubscription() == null ? null : o.getSubscription().getSubscriptionId();
+        boolean link = o.getPaymentMethod().canonical() == PaymentMethod.RAZORPAY_LINK;
+        Payment payment = link ? payments.findByOrder(o) : null;
+        String paymentLink = link && o.getPaymentStatus() == PaymentStatus.PENDING && !workflow.expired(o)
+                ? gateway.paymentLink() : null;
         return new OrderResponse(
                 o.getOrderId(),
                 o.getOrderNumber(),
@@ -263,14 +328,18 @@ public class OrderServiceImpl implements OrderService {
                 o.getDeliveryAddress(),
                 o.getOrderDate(),
                 o.getOrderStatus(),
-                o.getPaymentMethod(),
-                o.getPaymentStatus(),
+                o.getPaymentMethod().canonical(),
+                o.getPaymentStatus().canonical(),
                 o.getDeliverySlot(),
                 o.getExpectedDeliveryDate(),
                 o.getDiscount(),
                 o.getTotalAmount(),
                 lines,
                 o.getExpiresAt(),
-                subscriptionId);
+                subscriptionId,
+                paymentLink,
+                payment == null ? null : payment.getSubmittedReference(),
+                payment == null ? null : payment.getTransactionId(),
+                payment == null ? null : payment.getRejectionReason());
     }
 }

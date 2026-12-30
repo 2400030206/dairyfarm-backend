@@ -9,6 +9,8 @@ import org.springframework.data.domain.Page;
 import java.time.LocalDate;
 
 public interface OrderService {
+    CheckoutPreview preview(OrderRequest request);
+
     OrderResponse placeOrder(OrderRequest request);
 
     void placeSubscriptionOrder(Subscription subscription, LocalDate date);
