@@ -20,6 +20,7 @@ import java.time.Clock;
 public class OrderWorkflow {
     @Autowired private OrderRepository orders;
     @Autowired private PaymentRepository payments;
+    @Autowired private InvoiceRepository invoices;
     @Autowired private DeliveryRepository deliveries;
     @Autowired private OrderStatusHistoryRepository history;
     @Autowired private BatchAllocationRepository allocations;
@@ -44,6 +45,20 @@ public class OrderWorkflow {
         if (status == PaymentStatus.PAID) payment.setPaidAt(clock.instant());
         notifications.send(
                 order.getUser(), "Payment for " + order.getOrderNumber() + " is " + status);
+    }
+
+    // Checkout already deducted the locked batch allocations. Only cancellation restores them.
+    void confirm(Order order) {
+        if (order.getOrderStatus() == OrderStatus.PENDING_PAYMENT) record(order, OrderStatus.PLACED);
+        advance(order, OrderStatus.CONFIRMED);
+        order.setExpiresAt(null);
+        invoice(order);
+        notifications.alertAdmins("Order " + order.getOrderNumber() + " confirmed · " + order.getPaymentStatus());
+    }
+
+    Invoice invoice(Order order) {
+        return invoices.findByOrder(order).orElseGet(() ->
+                invoices.save(new Invoice(null, order, "INV-" + order.getOrderNumber(), clock.instant())));
     }
 
     public void advance(Order order, OrderStatus next) {

@@ -27,7 +27,7 @@ class CheckoutTest extends ApiTestSupport {
         api("PATCH", path + "/cancel", user, null);
         send("PATCH", path + "/cancel", user, null, 400);
         assertEquals(4, stock(product));
-        assertEquals(2, api("GET", path + "/track", user, null).get("history").size());
+        assertEquals(3, api("GET", path + "/track", user, null).get("history").size());
     }
 
     @Test

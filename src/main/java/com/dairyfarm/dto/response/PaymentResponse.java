@@ -49,4 +49,14 @@ public class PaymentResponse {
     private String customerEmail;
 
     private boolean hasScreenshot;
+
+    private String razorpayPaymentId;
+
+    private String instrument;
+
+    private OrderStatus orderStatus;
+
+    private boolean retryAllowed;
+
+    private Instant updatedAt;
 }

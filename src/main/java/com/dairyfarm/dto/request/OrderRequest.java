@@ -24,7 +24,7 @@ public class OrderRequest {
     private Long addressId;
 
     @NotNull
-    @Schema(example = "CASH_ON_DELIVERY", description = "RAZORPAY_LINK reserves the order for manual verification. Use the returned totalAmount and orderNumber in the payment note.")
+    @Schema(example = "CASH_ON_DELIVERY", description = "Use RAZORPAY for Standard Checkout or CASH_ON_DELIVERY for cash.")
     private PaymentMethod paymentMethod;
 
     @NotNull

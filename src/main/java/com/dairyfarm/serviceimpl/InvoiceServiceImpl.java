@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,10 +25,7 @@ public class InvoiceServiceImpl implements InvoiceService {
     @Autowired private OrderService orders;
 
     @Autowired private OrderWorkflow workflow;
-
-    @Autowired private InvoiceRepository invoices;
-
-    @Autowired private Clock clock;
+    @Autowired private java.time.Clock clock;
 
     @Value("${app.invoice.font:}")
     private String fontPath;
@@ -38,16 +34,7 @@ public class InvoiceServiceImpl implements InvoiceService {
     public byte[] downloadInvoice(Long id) {
         Order order = workflow.lock(id);
         OrderResponse details = orders.invoiceDetails(id);
-        Invoice invoice =
-                invoices.findByOrder(order)
-                        .orElseGet(
-                                () ->
-                                        invoices.save(
-                                                new Invoice(
-                                                        null,
-                                                        order,
-                                                        "INV-" + order.getOrderNumber(),
-                                                        clock.instant())));
+        Invoice invoice = workflow.invoice(order);
         List<String> lines = new ArrayList<>();
         lines.add("Invoice: " + invoice.getInvoiceNumber());
         lines.add("Issued: " + invoice.getIssuedAt().atZone(clock.getZone()).toLocalDate());
@@ -60,6 +47,7 @@ public class InvoiceServiceImpl implements InvoiceService {
                         + "  "
                         + details.getDeliverySlot());
         lines.add("Payment: " + details.getPaymentMethod() + "  " + details.getPaymentStatus());
+        if (details.getTransactionId() != null) lines.add("Transaction: " + details.getTransactionId());
         lines.add("Order status: " + details.getOrderStatus());
         lines.add("");
         lines.add(
@@ -77,6 +65,7 @@ public class InvoiceServiceImpl implements InvoiceService {
         }
         lines.add("");
         lines.add("Discount: INR " + details.getDiscount().toPlainString());
+        lines.add("Delivery: INR " + details.getDeliveryCharge().toPlainString());
         lines.add("Total: INR " + details.getTotalAmount().toPlainString());
         return render(lines);
     }

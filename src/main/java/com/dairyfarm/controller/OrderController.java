@@ -1,6 +1,8 @@
 package com.dairyfarm.controller;
 
 import com.dairyfarm.dto.request.*;
+import com.dairyfarm.enums.PaymentMethod;
+import com.dairyfarm.exception.ApiException;
 import com.dairyfarm.dto.response.*;
 import com.dairyfarm.service.*;
 
@@ -29,6 +31,16 @@ public class OrderController {
     @Operation(summary = "Check out using current stock and prices")
     @PostMapping("/orders/place")
     public ResponseEntity<OrderResponse> placeOrder(@Valid @RequestBody OrderRequest request) {
+        return ResponseEntity.ok(orderService.placeOrder(request));
+    }
+
+    @Operation(summary = "Confirm cash on delivery, leaving collection pending",
+            description = "Send CASH_ON_DELIVERY and a unique checkoutId with the reviewed cart.")
+    @PostMapping("/orders/cod")
+    public ResponseEntity<OrderResponse> cod(@Valid @RequestBody OrderRequest request) {
+        if (request.getPaymentMethod() != PaymentMethod.CASH_ON_DELIVERY
+                || request.getCheckoutId() == null)
+            throw new ApiException("Cash on delivery and checkoutId required");
         return ResponseEntity.ok(orderService.placeOrder(request));
     }
 

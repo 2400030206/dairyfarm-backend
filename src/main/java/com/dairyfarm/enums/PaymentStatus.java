@@ -2,6 +2,8 @@ package com.dairyfarm.enums;
 
 public enum PaymentStatus {
     PENDING,
+    PROCESSING,
+    COD_PENDING,
     UNDER_VERIFICATION,
     PAID,
     REJECTED,

@@ -23,10 +23,11 @@ public class SwaggerConfig {
                 .info(
                         new Info()
                                 .title("DairyFarm API")
-                                .version("1.0")
+                                .version("1.1")
                                 .description(
                                         "Prices in INR. Use the login token in Authorize. Delivery"
-                                                + " dates use Asia/Kolkata."))
+                                                + " dates use Asia/Kolkata. Standard Checkout uses paise. "
+                                                + "Only server-verified captures confirm online orders."))
                 .components(new Components().addSecuritySchemes("bearerAuth", bearer));
     }
 

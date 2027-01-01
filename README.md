@@ -55,7 +55,6 @@ From the directory containing `pom.xml`, create the database with `mysql -u root
 | JWT_SECRET | At least 32 random bytes. For example use the output of `openssl rand -base64 48`. |
 | RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET | Optional backend key pair. Test keys work only outside the prod profile. |
 | RAZORPAY_WEBHOOK_SECRET | Independent webhook secret required with live keys. |
-| RAZORPAY_PAYMENT_LINK | HTTPS profile, defaulting to https://razorpay.me/@akkinenisaisathwik. |
 | CORS_ORIGINS | Comma-separated origins. Locally permits http://localhost:3000 and http://localhost:5173. |
 | SEED_SAMPLES | Defaults to `true` locally and `false` under `prod`. Set to `true` on the backend for a demonstration deployment. |
 
@@ -68,7 +67,7 @@ From the directory containing `pom.xml`, create the database with `mysql -u root
 java -jar target/dairyfarm-1.0.0.jar
 ```
 
-Use `.\mvnw.cmd` in PowerShell or `mvn` with an installed Maven. The automated suite runs on isolated H2 databases in MySQL compatibility mode with local test credentials and mocked Razorpay HTTP calls. No real charges are made. A live MySQL startup and a Razorpay test-mode transaction are separate checks.
+Use `.\mvnw.cmd` in PowerShell or `mvn` with an installed Maven. The automated suite runs on isolated H2 databases in MySQL compatibility mode with local test credentials and a mocked Razorpay gateway. No real charges are made. A live MySQL startup and a Razorpay test-mode transaction are separate checks.
 
 ## Project map
 
@@ -90,7 +89,7 @@ All application code lives under `src/main/java/com/dairyfarm`.
 - With `SEED_SAMPLES=true`, startup inserts missing categories and up to ten demo products by case-insensitive name. Their photos use the storefront's `/images/*.webp` files. New products receive a dated batch with 7 to 180 days of demo shelf life. Restarts preserve existing products, prices, availability and batches, including sold-out or expired stock. Use the admin inventory screen to receive fresh stock. Turning seeding off leaves saved data in place.
 - Admin stock requests accept exactly one of `stockQuantity` (absolute) and `addQuantity` (increment). New units without an expiry date expire at the end of the current Kolkata day. Use explicit batch dates for real inventory. The expiry date is inclusive. Quantity reductions consume the earliest valid batches first. Admins can correct dates on unused, unexpired batches. A batch that has expired or supplied an order cannot be relabelled. Reports keep expired units separate.
 - The cart uses current prices. Checkout locks the customer and products in product ID order and reserves batches valid through the requested delivery day. Order items, customer name, email and delivery address are snapshots. Cancellation releases the original allocations once. Coupon use is reserved at checkout and released on cancellation. Percentage discounts round half up to paise.
-- COD starts at PLACED. Online orders start at PENDING_PAYMENT for 15 minutes. Order flow is PLACED → CONFIRMED → PACKED → OUT_FOR_DELIVERY → DELIVERED. Assign a delivery after confirmation and before dispatch. An admin must confirm collected cash while out for delivery. Cancellation is allowed before packing.
+- COD and scheduled deliveries are confirmed immediately with COD_PENDING. Online orders start at PENDING_PAYMENT with a 15-minute reservation. Order flow is PLACED → CONFIRMED → PACKED → OUT_FOR_DELIVERY → DELIVERED. Assign a delivery after confirmation and before dispatch. An admin must confirm collected cash while out for delivery. Cancellation is allowed before packing.
 - Slots are MORNING (06:00–08:00) and EVENING (17:00–19:00). Bookings close at the start of each window in Asia/Kolkata. Scheduled orders use COD and the current milk price. A subscription copies the delivery address. Its estimate uses current prices and remaining unskipped dates. Each new delivery checks stock again. Only the current date is processed. Pausing does not place missed orders retroactively. Skips and cancellations affect future orders. Cancel an already generated order separately.
 - `SUBSCRIPTION_CRON` defaults to every 15 minutes, `EXPIRATION_CRON` to every minute and `INVENTORY_CRON` to midnight in Asia/Kolkata. Spring uses six fields including seconds. Set a cron variable to `-` to disable its job. Inventory is checked at sale time even if the midnight job is disabled. Low-stock threshold defaults to five. Notifications are stored in the app.
 - Sales use successful payments by collection time and exclude refunds and pending refunds. Reports show the selected day, Monday through that day, month start through that day, and all-time revenue. Production is a separate daily record in litres. It does not create saleable batches.
@@ -102,41 +101,47 @@ Send JSON with `Content-Type: application/json` and `Authorization: Bearer <toke
 
 ## MySQL upgrade
 
-Back up the database and test the upgrade on a copy first. For existing schemas missing `payments.submitted_reference`, apply [the December 28 migration](migrations/20261228-razorpay-me.sql) first. Then run [the December 30 migration](src/main/resources/migrations/20261230-checkout.sql) on MySQL 8. It appends enum values and creates a private screenshot table. Old payment methods and statuses remain readable. Keep production Hibernate in validate mode.
+Back up the schema, pause writes and rehearse the migration on a copy. For a new development database the application creates tables on first startup. For an existing MySQL 8+ database, apply only the missing upgrades in order **before** running Hibernate, even for local development.
 
-For a single deployment against the December 28 schema, you can set `SPRING_SQL_INIT_MODE=always` and `SPRING_SQL_INIT_SCHEMA_LOCATIONS=classpath:migrations/20261230-checkout.sql` to run the script before validation. Remove those overrides afterwards.
+1. If the payments table lacks submitted_reference, run [December 28](migrations/20261228-razorpay-me.sql).
+2. If the receipt archive is missing, run [December 30](src/main/resources/migrations/20261230-checkout.sql).
+3. Optionally take an [in-database copy of the affected columns](src/main/resources/migrations/20270101-checkout-snapshot.sql). This keeps the old IDs, gateway order references, methods and statuses available for comparison. A full backup is still recommended.
+4. Run [January 1 Standard Checkout](src/main/resources/migrations/20270101-standard-checkout.sql). The script retains historical enum values, unique keys, receipt associations and orders. It renames payment_id to id, gateway_order_id to razorpay_order_id and status to payment_status, adds payment metadata and snapshots delivery charges. Do not rerun the December scripts afterwards.
+5. Start with Hibernate validation. Compare order and payment counts, IDs and statuses to the backup, then check order history and invoice download. If deployment fails, keep writes paused and restore the matching schema and application together. An old binary expects the previous column names.
 
-## Razorpay.me manual verification
+For a host on the December 30 schema using Spring SQL initialization, replace the old schema location with the following settings for the upgrade. Both January scripts can run again. Set SPRING_SQL_INIT_MODE to never after deployment.
 
-Export [.env.example](.env.example) values through your shell or hosting provider. The shop offers cash and a personal payment link. Call `POST /api/orders/preview` with address, method, date, slot, optional coupon and a fresh UUID `checkoutId`. Use its discounted total and item prices in `POST /api/orders/place` as `expectedTotal` and `reviewedItems` (productId, quantity, unitPrice in the returned order). Reuse the checkout ID and the other inputs. Prices, coupon and inventory are checked under locks. Stale reviews roll back and the order note is `DF-<uuid>`.
-
-Select `RAZORPAY_LINK` at checkout. This method is independent of the optional Checkout test credentials. The customer must pay the exact final INR total at [the store’s Razorpay.me page](https://razorpay.me/@akkinenisaisathwik), enter the complete `DF-…` order number in **Add a note** and submit the receipt ID or bank UTR within the 15-minute reservation. A static payment page can accept multiple transfers. DairyConnect can prevent duplicate credits but cannot stop someone paying twice outside the app.
-
-Use Back or My Orders to return to the reserved order. The owner can submit a UTR as JSON or include a private PNG/JPEG screenshot (2 MB and 8 megapixels maximum) using multipart. Only admins can retrieve the image. Submission sets both payment states to `UNDER_VERIFICATION`. Stock stays reserved and the order remains `PENDING_PAYMENT` until review. The normal order, cash and Checkout controls cannot approve a claim. The scheduler continues to release reservations without submitted references.
-
-In **Admin → Payment Management**, select **Under Verification** and **Review payment**. Check the merchant’s live Razorpay dashboard independently. Enter the captured INR amount, exact order note, case-sensitive `pay_…` ID and the bank reference if the customer used one. Check that the payment has no refund. This flow relies on the administrator’s dashboard check. The server compares those fields with the order and submitted reference, records the reviewer and time, and rejects reused payment IDs or references. Approval changes the payment to `PAID`, confirms the order and notifies the customer. When live credentials are configured, the server also checks Razorpay for matching, unrefunded capture details. A screenshot alone cannot establish payment.
-
-Leave uncertain claims pending. Reject a confirmed mismatch with a customer-visible reason to set `REJECTED`, cancel the order and release stock. Reconcile duplicate or late transfers directly with Razorpay. If a verified order is later cancelled, process its full refund in the live dashboard and record the processed refund ID in **Payments**. The Checkout test gateway cannot issue these refunds.
-
-New local databases get the fields at first startup.
-
-## Razorpay Checkout
-
-After account and website approval, configure the live key pair and a separate live webhook secret on the backend. Production rejects test keys. New storefront orders still use cash or Razorpay.me.
-
-For the Windows launcher, run the following command in the backend directory to save or replace a local Razorpay test key pair. The secret prompt hides your input. The launcher stores the secret with Windows DPAPI in the ignored file `.env.razorpay.xml`. Restart the backend to load changes. A complete pair of environment variables takes precedence over the file.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Local.ps1 -SetRazorpay
+```properties
+SPRING_SQL_INIT_MODE=always
+SPRING_SQL_INIT_SCHEMA_LOCATIONS=classpath:migrations/20270101-checkout-snapshot.sql,classpath:migrations/20270101-standard-checkout.sql
 ```
 
-Set `VITE_ONLINE_PAYMENTS=true` in `dairyfarm-frontend/.env.local` to resume existing integrated orders in development. The backend supplies the public key ID during checkout. Keep both the API secret and the separate webhook secret on the backend.
+Delivery is free by default. Set the INR charge in delivery_rates for id 1. A missing rate means zero. Discounts apply to merchandise before delivery. Existing orders keep the saved fee.
 
-Without test keys COD and Razorpay.me work and Standard Checkout returns 503 before reserving stock. With keys, enable automatic capture and use [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) with the order ID and paise amount returned by the backend. Never send card details or a PIN to this API. The backend verifies the signature and fetches the payment from Razorpay before accepting a captured INR payment. A failed attempt can be retried on the same payment order until expiry.
+## Standard Checkout and cash
 
-Configure a public HTTPS endpoint for `POST /api/payments/webhook` in the corresponding Razorpay mode. Use the [webhook signing instructions](https://razorpay.com/docs/webhooks/validate-test/). Subscribe to `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` and `refund.failed`. The original bytes and X-Razorpay-Signature header must arrive unchanged. No JWT is required. Never expose your full development server publicly just to test webhooks.
+Use JWT for customer APIs. Configure Razorpay in backend environment variables only. Without credentials the storefront offers COD. Production accepts only a live key pair with a separate webhook secret. Set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET through your host. The public key ID is returned at checkout. Keep both secrets out of client builds, logs and support tickets.
 
-A captured payment on a cancelled or expired order enters REFUND_PENDING. Use the admin refund endpoint to request or refresh a full refund. The order number is the [refund idempotency key](https://razorpay.com/docs/api/refunds/create-normal/). Reconcile failed or uncertain refunds against the provider dashboard. A late capture never reopens an order.
+In development, set test credentials in your environment or run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-Local.ps1 -SetRazorpay`. The Windows launcher keeps the test key pair in the ignored DPAPI file .env.razorpay.xml. Set the webhook secret separately for webhook tests.
+
+| Endpoint | Contract |
+| --- | --- |
+| GET /api/payments/options | Returns online availability for this environment. |
+| POST /api/orders/preview | Check address, delivery date and slot, cart, coupon, prices and delivery fee. |
+| POST /api/orders/place | Use RAZORPAY with the reviewed cart to reserve stock. Reuse checkoutId on any retransmission. A duplicate returns 409. |
+| POST /api/orders/cod | Use CASH_ON_DELIVERY and a UUID checkoutId. Confirms immediately. Collection stays pending until an admin records cash while out for delivery. |
+| POST /api/payments/create-order | Supply orderId. Creates one Razorpay order with the Java SDK or reuses its ID after checking existing attempts. Returns keyId, razorpayOrderId, amountPaise and currency. |
+| POST /api/payments/verify | Supply orderId, razorpayOrderId, razorpayPaymentId and razorpaySignature from Checkout. |
+| GET /api/payments/status/{orderId} | Checks ownership and reconciles attempts. Only retry when retryAllowed is true. |
+| POST /api/payments/webhook | Public HTTPS endpoint authenticated by X-Razorpay-Signature over the original bytes. |
+
+For review and placement send addressId, expectedDeliveryDate, deliverySlot, paymentMethod, optional couponCode and a new UUID checkoutId. Include the preview total as expectedTotal and the ordered list of productId, quantity and unitPrice as reviewedItems during placement. The server always computes the amount itself. Stale reviews roll back inventory and coupon use.
+
+Enable automatic capture and supported methods in the Razorpay dashboard. [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) chooses the available UPI apps, Intent or QR, cards, and net banking. Register the exact HTTPS webhook URL in the same mode as the API key. Subscribe to payment.authorized, payment.captured, payment.failed, order.paid, refund.processed and refund.failed. Follow the [webhook instructions](https://razorpay.com/docs/webhooks/validate-test/). Forward the original bytes with no JSON rewriting.
+
+The callback signature uses the server's stored gateway order ID. A provider lookup must verify the matching order, reference, full amount, INR currency and unrefunded capture. Authorizations remain PROCESSING. An order lock, unique gateway references and a single state transition prevent repeated callbacks from duplicating confirmation, invoices or inventory changes. Confirmation creates the receipt record and dashboard notification. GET /api/orders/{id}/invoice renders the PDF. A capture after stock release goes to REFUND_PENDING. Use the admin refund endpoint for a full refund. Review unresolved or failed refunds in Razorpay.
+
+Legacy payment records, private receipt images and pending orders remain available. The link flow no longer accepts submissions or approvals. Reconcile any open historical claims with the merchant dashboard and customer before resolving them separately. Never ask a customer to pay a second time while an old transfer is unresolved.
 
 ## Production preparation
 

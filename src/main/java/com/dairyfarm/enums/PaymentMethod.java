@@ -1,6 +1,7 @@
 package com.dairyfarm.enums;
 
 public enum PaymentMethod {
+    RAZORPAY,
     UPI,
     CREDIT_CARD,
     DEBIT_CARD,

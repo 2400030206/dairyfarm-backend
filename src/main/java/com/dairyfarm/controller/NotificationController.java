@@ -32,7 +32,7 @@ public class NotificationController {
     }
 
     @GetMapping("/admin/notifications")
-    @Operation(summary = "Read admin inventory alerts")
+    @Operation(summary = "Read order confirmations, refund and inventory alerts")
     public ResponseEntity<Page<NotificationResponse>> alerts(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {

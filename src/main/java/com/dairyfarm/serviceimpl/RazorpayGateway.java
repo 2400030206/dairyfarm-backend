@@ -1,10 +1,11 @@
 package com.dairyfarm.serviceimpl;
 
 import com.dairyfarm.config.RazorpayConfig;
-import com.dairyfarm.entity.*;
 import com.dairyfarm.exception.ApiException;
-import com.dairyfarm.repository.*;
-import com.dairyfarm.service.*;
+import com.razorpay.RazorpayClient;
+import com.razorpay.RazorpayException;
+import org.json.JSONObject;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import java.util.Map;
 @Component
 public class RazorpayGateway {
     @Autowired private RazorpayConfig config;
+    @Autowired private ObjectMapper mapper;
     private final RestClient client;
 
     public RazorpayGateway() {
@@ -34,11 +36,23 @@ public class RazorpayGateway {
     }
 
     public JsonNode create(String receipt, long paise) {
-        return execute(
-                client.post()
-                        .uri("/orders")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(Map.of("amount", paise, "currency", "INR", "receipt", receipt)));
+        config.requireEnabled();
+        try {
+            var sdk = new RazorpayClient(config.keyId(), config.keySecret(), false);
+            JSONObject request = new JSONObject()
+                    .put("amount", paise).put("currency", "INR").put("receipt", receipt);
+            return mapper.readTree(sdk.orders.create(request).toJson().toString());
+        } catch (RazorpayException | java.io.IOException | RuntimeException ex) {
+            throw new ApiException(502, "Unable to create a Razorpay order. Check your order status.");
+        }
+    }
+
+    public JsonNode attempts(String gatewayId) {
+        JsonNode result = execute(client.get().uri("/orders/{id}/payments", gatewayId));
+        JsonNode items = result.path("items");
+        if (!items.isArray() || result.path("count").asInt(-1) != items.size())
+            throw new ApiException(502, "Unable to check payment attempts");
+        return items;
     }
 
     public JsonNode payment(String id) {

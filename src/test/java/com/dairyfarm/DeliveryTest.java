@@ -9,12 +9,17 @@ class DeliveryTest extends ApiTestSupport {
     void codCollectionAndTracking() throws Exception {
         String user = customer(), admin = admin();
         long product = product(admin, 5);
-        var order = api("POST", "/orders/place", user, cart(user, product, 2));
+        String request = cart(user, product, 2).replace("}", ",\"checkoutId\":\"" + java.util.UUID.randomUUID() + "\"}");
+        var order = api("POST", "/orders/cod", user, request);
+        assertEquals("CONFIRMED", order.path("orderStatus").asText());
+        assertEquals("COD_PENDING", order.path("paymentStatus").asText());
+        send("POST", "/orders/cod", user, request, 409);
+        assertEquals(3, stock(product));
         long id = order.get("orderId").asLong();
         String path = "/admin/orders/" + id;
         send("PATCH", path + "/status", admin, "{\"orderStatus\":\"DELIVERED\"}", 400);
         send("PATCH", path + "/confirm-cod", admin, null, 400);
-        for (String status : new String[] {"CONFIRMED", "PACKED"}) {
+        for (String status : new String[] {"PACKED"}) {
             api("PATCH", path + "/status", admin, "{\"orderStatus\":\"" + status + "\"}");
         }
         send("PATCH", "/orders/" + id + "/cancel", user, null, 400);

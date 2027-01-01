@@ -17,8 +17,6 @@ import java.util.Optional;
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Payment findByOrder(Order order);
 
-    boolean existsBySubmittedReference(String reference);
-
     boolean existsByRazorpayIdKeyAndPaymentIdNot(String key, Long paymentId);
 
     boolean existsByTransactionIdIgnoreCaseAndPaymentIdNot(String transactionId, Long paymentId);

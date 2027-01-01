@@ -54,6 +54,8 @@ public class OrderServiceImpl implements OrderService {
 
     @Autowired private AddressService addresses;
 
+    @Autowired private DeliveryRateRepository rates;
+
     @Autowired private CouponService coupons;
 
     @Autowired private RazorpayConfig gateway;
@@ -80,15 +82,23 @@ public class OrderServiceImpl implements OrderService {
                     product.getPrice(), line));
         }
         BigDecimal discount = coupons.preview(request.getCouponCode(), subtotal);
-        BigDecimal total = subtotal.subtract(discount);
+        BigDecimal delivery = deliveryCharge();
+        BigDecimal total = subtotal.subtract(discount).add(delivery);
         validateAmount(request.getPaymentMethod(), total);
-        return new CheckoutPreview(items, discount, total);
+        return new CheckoutPreview(items, discount, delivery, total);
+    }
+
+    private BigDecimal deliveryCharge() {
+        BigDecimal charge = rates.findById(1).map(DeliveryRate::getCharge).orElse(BigDecimal.ZERO);
+        if (charge.signum() < 0) throw new ApiException(503, "Invalid delivery rate");
+        return charge;
     }
 
     private LocalDate deliveryDate(OrderRequest request) {
         PaymentMethod method = request.getPaymentMethod().canonical();
         if (method.usesCheckout()) gateway.requireEnabled();
-        if (method == PaymentMethod.RAZORPAY_LINK) gateway.paymentLink();
+        if (method == PaymentMethod.RAZORPAY_LINK)
+            throw new ApiException("Select Razorpay Checkout or cash on delivery");
         LocalDate date = request.getExpectedDeliveryDate();
         if (date == null) date = LocalDate.now(clock);
         if (!request.getDeliverySlot().available(date, clock))
@@ -194,7 +204,8 @@ public class OrderServiceImpl implements OrderService {
         order.setExpectedDeliveryDate(date);
         order.setDeliverySlot(slot);
         order.setPaymentMethod(method);
-        order.setPaymentStatus(PaymentStatus.PENDING);
+        order.setPaymentStatus(method.usesCheckout() ? PaymentStatus.PENDING : PaymentStatus.COD_PENDING);
+        order.setDeliveryCharge(deliveryCharge());
         order.setSubscription(subscription);
         order.setDiscount(BigDecimal.ZERO);
         order.setItems(new ArrayList<>());
@@ -231,15 +242,17 @@ public class OrderServiceImpl implements OrderService {
         allocations.saveAll(reserved);
         BigDecimal discount = coupons.redeem(code, order);
         order.setDiscount(discount);
-        order.setTotalAmount(total.subtract(discount));
+        order.setTotalAmount(total.subtract(discount).add(order.getDeliveryCharge()));
         validateAmount(method, order.getTotalAmount());
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setAmount(order.getTotalAmount());
-        payment.setStatus(PaymentStatus.PENDING);
+        payment.setStatus(order.getPaymentStatus());
+        payment.setPaymentMethod(method.name());
         payment.setCreatedAt(clock.instant());
         payments.save(payment);
         workflow.record(order, order.getOrderStatus());
+        if (!online) workflow.confirm(order);
         return order;
     }
 
@@ -315,10 +328,7 @@ public class OrderServiceImpl implements OrderService {
         }
         Long subscriptionId =
                 o.getSubscription() == null ? null : o.getSubscription().getSubscriptionId();
-        boolean link = o.getPaymentMethod().canonical() == PaymentMethod.RAZORPAY_LINK;
-        Payment payment = link ? payments.findByOrder(o) : null;
-        String paymentLink = link && o.getPaymentStatus() == PaymentStatus.PENDING && !workflow.expired(o)
-                ? gateway.paymentLink() : null;
+        Payment payment = payments.findByOrder(o);
         return new OrderResponse(
                 o.getOrderId(),
                 o.getOrderNumber(),
@@ -337,7 +347,7 @@ public class OrderServiceImpl implements OrderService {
                 lines,
                 o.getExpiresAt(),
                 subscriptionId,
-                paymentLink,
+                o.getDeliveryCharge(),
                 payment == null ? null : payment.getSubmittedReference(),
                 payment == null ? null : payment.getTransactionId(),
                 payment == null ? null : payment.getRejectionReason());

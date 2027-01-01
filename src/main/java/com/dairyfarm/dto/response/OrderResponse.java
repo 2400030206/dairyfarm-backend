@@ -47,7 +47,7 @@ public class OrderResponse {
 
     private Long subscriptionId;
 
-    private String paymentLink;
+    private BigDecimal deliveryCharge;
 
     private String submittedReference;
 

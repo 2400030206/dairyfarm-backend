@@ -79,43 +79,21 @@ Start the service using [README.md](README.md) and open [Swagger UI](http://loca
 ```
 
 2. Add an available product with `POST /api/cart/add`. Use `GET /api/cart` to read the itemId. Set a quantity using `PUT /api/cart/{itemId}` with `{"quantity":2}`. Verify the total and record the original product stock.
-3. Send `POST /api/orders/place` with `{"addressId":1,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING"}`. Include a future `expectedDeliveryDate` if the slot has already started today (Asia/Kolkata). Expect PLACED with PENDING payment, reduced stock, and an empty cart. Check `GET /api/orders/my-orders` and `GET /api/orders/{id}/track`.
+3. Send `POST /api/orders/cod` with `{"addressId":1,"paymentMethod":"CASH_ON_DELIVERY","deliverySlot":"MORNING","checkoutId":"e90da274-27c1-4733-8aa2-45f721e21f32"}`. Generate a fresh UUID per checkout. Include a future `expectedDeliveryDate` if the slot has already started today (Asia/Kolkata). Expect CONFIRMED with COD_PENDING payment, reduced stock, and an empty cart. Check `GET /api/orders/my-orders` and `GET /api/orders/{id}/track`.
 4. Update the product price as admin. Verify the order still shows the original price. Register and sign in as a second customer. Opening, cancelling or downloading the first customer's order must return 404.
 5. Switch back to the owner. Use `PATCH /api/orders/{id}/cancel`. Confirm the quantity returns to its original value. A repeat cancellation must return 400 without adding stock again. In the automated concurrency test two independent requests compete for a single unit.
 
 ## 4. Delivery and cash collection
 
-1. Place another COD order. Use the admin token for `GET /api/admin/orders` and `PATCH /api/admin/orders/{id}/status` with `{"orderStatus":"CONFIRMED"}`, then `{"orderStatus":"PACKED"}`. A direct jump to DELIVERED should fail. Customers cannot cancel after packing.
+1. Place another COD order. Use the admin token for `GET /api/admin/orders` and `PATCH /api/admin/orders/{id}/status` with `{"orderStatus":"PACKED"}`. A direct jump to DELIVERED should fail. Customers cannot cancel after packing.
 2. Use `POST /api/admin/deliveries` with `{"orderId":2,"deliveryPersonName":"Dinesh","deliveryPersonPhone":"9876543210"}`. Save the deliveryId. Send `PATCH /api/admin/deliveries/{id}/status` with `{"deliveryStatus":"OUT_FOR_DELIVERY"}`.
 3. After collecting cash, call `PATCH /api/admin/orders/{id}/confirm-cod` with the **order** ID. Mark the **delivery** DELIVERED using its status endpoint. Verify order tracking, payment history and the PDF invoice as the owner.
 4. Try `POST /api/reviews` with `{"productId":1,"rating":5,"comment":"Fresh milk"}`. Only a delivered purchase qualifies. A duplicate should return 409. View ratings at `GET /api/reviews/product/{productId}` and update or delete the review as its owner.
 
-## Razorpay.me verification
-
-Use an isolated local database and synthetic references for this walkthrough. The public Razorpay.me link accepts real money. Keep the link closed for tests.
-
-1. Call `POST /api/orders/preview` before placing a cart order. Select a future slot and add an ISO `expectedDeliveryDate` to the example. Place a cart order with `{"addressId":1,"paymentMethod":"RAZORPAY_LINK","deliverySlot":"MORNING"}`. Save the numeric order ID, full order number and final amount. Expect `PENDING_PAYMENT` with payment `PENDING`.
-2. As the owner, send `POST /api/payments/razorpay-me/{id}/reference` with `{"reference":"612345678901"}`. Check that payment history shows `UNDER_VERIFICATION`, empty paid time and no verified transaction ID. Expect 409 for another submission or reuse on a different order. A second customer gets 404. To include a screenshot, use the multipart `/receipt` route instead of `/reference`. Only an admin can fetch `GET /api/admin/payments/{paymentId}/screenshot`.
-3. With the admin token, find the claim in `GET /api/admin/payments`. On live orders, use the captured, unrefunded transaction in the live Razorpay dashboard as the source for every field. For this local test use the saved order number, exact total, a synthetic payment ID and matching UTR. Send `POST /api/admin/orders/{id}/razorpay-me/verify`.
-
-```json
-{
-  "amount": 52.00,
-  "orderNumber": "DF-replace-with-the-full-order-number",
-  "transactionId": "pay_AbCdEf12345678",
-  "utr": "612345678901",
-  "captured": true
-}
-```
-
-4. Try mismatched amount, order note or UTR first. Expect 400 and no change. A customer receives 403. Correct values give `PAID` and `CONFIRMED`. Replay gets 409. If the original reference was the payment ID, omit `utr` and match that exact ID.
-5. On a separate pending claim test `POST /api/admin/orders/{id}/razorpay-me/reject` with `{"reason":"No matching payment found"}`. Expect `REJECTED`, cancellation and a single stock release.
-6. Cancel the verified order. Expect `REFUND_PENDING`. For a completed dashboard refund use `POST /api/admin/orders/{id}/razorpay-me/refund` with `{"amount":52,"transactionId":"pay_AbCdEf12345678","refundId":"rfnd_AbCdEf12345678"}`. Expect `REFUNDED`.
-
 ## 5. Razorpay Checkout test-mode payments
 
-1. Without keys, try online checkout with `paymentMethod` set to UPI. Expect 503 and an unchanged cart. COD remains available.
-2. With test credentials set and automatic capture enabled, add products and check out using UPI, CREDIT_CARD, DEBIT_CARD or NET_BANKING. Expect PENDING_PAYMENT. Use `POST /api/payments/create` with `{"orderId":3}` twice. Both responses should refer to the same gateway order.
+1. Without keys, try online checkout with `paymentMethod` set to RAZORPAY. Expect 503 and an unchanged cart. COD remains available.
+2. With test credentials set and automatic capture enabled, check GET /api/payments/options, add products and send POST /api/orders/preview then POST /api/orders/place with paymentMethod RAZORPAY, a checkoutId UUID, expectedTotal and reviewedItems from review. Expect PENDING_PAYMENT. Use `POST /api/payments/create-order` with `{"orderId":3}` twice. Both responses should refer to the same gateway order.
 3. Complete payment using [Razorpay's test Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Swagger cannot enter card details or create a valid payment signature. Use the returned public key, gateway order ID and paise amount. Supply the callback fields to `POST /api/payments/verify`.
 
 ```json
@@ -127,7 +105,7 @@ Use an isolated local database and synthetic references for this walkthrough. Th
 }
 ```
 
-4. A valid signature plus a matching captured payment should move the order to PLACED. Replaying the same callback should leave one payment. Check `GET /api/payments/history` and `GET /api/admin/payments`. A changed signature must fail. Configure the signed webhook as described in the README.
+4. A valid signature plus a matching captured payment should move the order to CONFIRMED and payment to PAID. GET /api/payments/status/{orderId} should show retryAllowed false. Check after dismissal or refresh before retrying. Authorized payments remain PROCESSING until capture. Expect 404 for a different customer. Replaying the same callback should leave one payment. Check `GET /api/payments/history` and `GET /api/admin/payments`. A changed signature must fail. Configure POST /api/payments/webhook as described in the README. Sending an invalid X-Razorpay-Signature must return 401. Replaying a signed capture must leave exactly one confirmation and receipt.
 5. Cancel a paid, unpacked order and inspect REFUND_PENDING. As admin call `POST /api/admin/orders/{id}/refund` to initiate or refresh its refund. Unpaid online orders expire automatically. A late capture must be held for refund. Automated tests use mocked gateway responses for these cases.
 
 ## 6. Milk subscriptions

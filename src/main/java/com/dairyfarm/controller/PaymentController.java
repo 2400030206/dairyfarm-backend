@@ -1,6 +1,8 @@
 package com.dairyfarm.controller;
 
 import com.dairyfarm.dto.request.*;
+import com.dairyfarm.config.RazorpayConfig;
+import com.dairyfarm.exception.ApiException;
 import com.dairyfarm.dto.response.*;
 import com.dairyfarm.service.*;
 
@@ -22,20 +24,19 @@ import org.springframework.web.bind.annotation.*;
 public class PaymentController {
     @Autowired private PaymentService paymentService;
 
-    @Operation(summary = "Submit a Razorpay.me receipt for my reserved order",
-            description = "Pay the exact INR order total with the order number as the note. Submission only sets UNDER_VERIFICATION.")
-    @PostMapping("/payments/razorpay-me/{id}/reference")
-    public ResponseEntity<PaymentResponse> submitReference(
-            @PathVariable Long id, @Valid @RequestBody RazorpayMeReferenceRequest request) {
-        return ResponseEntity.ok(paymentService.submitReference(id, request, null));
+    @Autowired private RazorpayConfig config;
+
+    @Operation(summary = "Check Standard Checkout availability without exposing credentials")
+    @GetMapping("/payments/options")
+    public java.util.Map<String, Boolean> options() {
+        return java.util.Map.of("online", config.enabled());
     }
 
-    @Operation(summary = "Submit my UTR with an optional private JPEG or PNG receipt (2 MB)")
-    @PostMapping(value = "/payments/razorpay-me/{id}/receipt", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<PaymentResponse> receipt(
-            @PathVariable Long id,
-            @Valid @ModelAttribute RazorpayMeReceiptRequest request) {
-        return ResponseEntity.ok(paymentService.submitReference(id, request, request.getScreenshot()));
+    @Operation(summary = "Reconcile this customer's payment with Razorpay before retrying")
+    @GetMapping("/payments/status/{orderId}")
+    public ResponseEntity<PaymentResponse> status(@PathVariable Long orderId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(paymentService.status(orderId));
     }
 
     @Operation(summary = "Admin • View a customer payment screenshot")
@@ -48,21 +49,6 @@ public class PaymentController {
                 .body(screenshot.getImage());
     }
 
-    @Operation(summary = "Admin • Match captured Razorpay.me dashboard details and confirm the order",
-            description = "Manually check the live dashboard first. Enter the amount, order note, payment ID and any submitted UTR for this order ID.")
-    @PostMapping("/admin/orders/{id}/razorpay-me/verify")
-    public ResponseEntity<PaymentResponse> verifyRazorpayMe(
-            @PathVariable Long id, @Valid @RequestBody RazorpayMeVerificationRequest request) {
-        return ResponseEntity.ok(paymentService.verifyRazorpayMe(id, request));
-    }
-
-    @Operation(summary = "Admin • Reject an unmatched Razorpay.me reference and release stock")
-    @PostMapping("/admin/orders/{id}/razorpay-me/reject")
-    public ResponseEntity<PaymentResponse> rejectRazorpayMe(
-            @PathVariable Long id, @Valid @RequestBody RazorpayMeRejectionRequest request) {
-        return ResponseEntity.ok(paymentService.rejectRazorpayMe(id, request));
-    }
-
     @Operation(summary = "Admin • Record a processed full refund from the live Razorpay dashboard")
     @PostMapping("/admin/orders/{id}/razorpay-me/refund")
     public ResponseEntity<PaymentResponse> recordRazorpayMeRefund(
@@ -70,11 +56,16 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.recordRazorpayMeRefund(id, request));
     }
 
-    @Operation(summary = "Create or reuse a Razorpay Checkout order")
-    @PostMapping("/payments/create")
+    @Operation(summary = "Create or reuse a Razorpay Checkout order",
+            description = "Use the numeric ID of your reserved order. Amount is returned in INR paise. A 409 requires a status refresh.")
+    @PostMapping("/payments/create-order")
     public ResponseEntity<CheckoutResponse> createPayment(
             @Valid @RequestBody PaymentRequest request) {
-        return ResponseEntity.ok(paymentService.createPayment(request));
+        CheckoutResponse checkout = paymentService.createPayment(request);
+        // A retry may discover an existing capture. Commit reconciliation before returning 409.
+        if (checkout == null)
+            throw new ApiException(409, "Check payment status before retrying.");
+        return ResponseEntity.ok(checkout);
     }
 
     @Operation(summary = "Verify Checkout signature and captured amount")

@@ -43,6 +43,9 @@ public class Order {
     @Column(nullable = false, precision = 21, scale = 2)
     private BigDecimal discount;
 
+    @Column(nullable = false, precision = 21, scale = 2)
+    private BigDecimal deliveryCharge;
+
     @Column(nullable = false, length = 1200)
     private String deliveryAddress;
 

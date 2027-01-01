@@ -4,17 +4,12 @@ import com.dairyfarm.dto.request.*;
 import com.dairyfarm.dto.response.*;
 
 import com.dairyfarm.entity.PaymentScreenshot;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.data.domain.Page;
 
 public interface PaymentService {
-    PaymentResponse submitReference(Long id, RazorpayMeReferenceRequest request, MultipartFile screenshot);
+    PaymentResponse status(Long orderId);
 
     PaymentScreenshot screenshot(Long paymentId);
-
-    PaymentResponse verifyRazorpayMe(Long id, RazorpayMeVerificationRequest request);
-
-    PaymentResponse rejectRazorpayMe(Long id, RazorpayMeRejectionRequest request);
 
     PaymentResponse recordRazorpayMeRefund(Long id, RazorpayMeRefundRequest request);
 
